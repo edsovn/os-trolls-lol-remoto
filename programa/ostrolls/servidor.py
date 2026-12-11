@@ -1,0 +1,664 @@
+"""Servidor local do Os Trolls - LoL Remoto: a página de controle para o celular e a ponte com o cliente do LoL.
+
+Só atende a rede local. O celular entra pelo QR code (que leva o código de acesso) e fica liberado por cookie.
+"""
+import hmac
+import ipaddress
+import json
+import os
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, quote, urlparse
+
+from .config import CONFIG, PASTA_WEB, salvar_config
+from .lcu import lcu
+
+ARQ_PAGINA = os.path.join(PASTA_WEB, "index.html")
+# arquivos da página: rota -> (arquivo, tipo)
+ESTATICOS = {
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/icones/icone-192.png": ("icones/icone-192.png", "image/png"),
+    "/icones/icone-512.png": ("icones/icone-512.png", "image/png"),
+    "/icones/icone-mascara-512.png": ("icones/icone-mascara-512.png", "image/png"),
+    "/icones/apple-180.png": ("icones/apple-180.png", "image/png"),
+}
+_cache = {"campeoes": None, "icones": {}, "filas": None, "assets": {}, "perks": None}
+_trava_cache = threading.Lock()
+ao_pedir_janela = None  # a interface registra aqui a função que mostra a janela
+
+POSICOES = {"TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "FILL", "UNSELECTED"}
+PERSONALIZADA = 3100
+
+
+# sem o queueId o cliente recusa com INVALID_LOBBY
+SALA_PERSONALIZADA = {
+    "customGameLobby": {
+        "configuration": {"gameMode": "CLASSIC", "gameMutator": "", "gameServerRegion": "", "mapId": 11,
+                          "mutators": {"id": 1}, "spectatorPolicy": "AllAllowed", "teamSize": 5},
+        "lobbyName": "Os Trolls",
+    },
+    "isCustom": True,
+    "queueId": PERSONALIZADA,
+}
+
+
+def campeoes():
+    """Lista {id: nome} de todos os campeões (cache por sessão do cliente)."""
+    with _trava_cache:
+        if _cache["campeoes"]:
+            return _cache["campeoes"]
+    dados = lcu.get("/lol-game-data/assets/v1/champion-summary.json")
+    if not dados:
+        return {}
+    mapa = {c["id"]: c["name"] for c in dados if c.get("id", -1) > 0}
+    with _trava_cache:
+        _cache["campeoes"] = mapa
+    return mapa
+
+
+def nomes_filas():
+    with _trava_cache:
+        if _cache["filas"]:
+            return _cache["filas"]
+    dados = lcu.get("/lol-game-queues/v1/queues")
+    if not dados:
+        return {}
+    mapa = {q["id"]: q.get("description") or q.get("name") or "" for q in dados}
+    with _trava_cache:
+        _cache["filas"] = mapa
+    return mapa
+
+
+def resumo_selecao():
+    s = lcu.get("/lol-champ-select/v1/session")
+    if not s:
+        return None
+    eu = s.get("localPlayerCellId")
+    aliados = {m["cellId"] for m in s.get("myTeam", [])}
+    minha_acao = None
+    bans = {"aliados": [], "inimigos": []}
+    for grupo in s.get("actions", []):
+        for a in grupo:
+            if a.get("type") == "ban" and a.get("completed") and a.get("championId"):
+                lado = "aliados" if a.get("actorCellId") in aliados else "inimigos"
+                bans[lado].append(a["championId"])
+            if (a.get("actorCellId") == eu and not a.get("completed")
+                    and a.get("isInProgress") and a.get("type") in ("pick", "ban")):
+                minha_acao = {"id": a["id"], "tipo": a["type"], "campeao": a.get("championId") or 0}
+
+    def time_(lista):
+        return [{
+            "cell": m.get("cellId"),
+            "campeao": m.get("championId") or 0,
+            "intencao": m.get("championPickIntent") or 0,
+            "posicao": (m.get("assignedPosition") or "").upper(),
+            "nome": m.get("gameName") or "",
+            "eu": m.get("cellId") == eu,
+        } for m in lista]
+
+    timer = s.get("timer") or {}
+    meu = next((m for m in s.get("myTeam", []) if m.get("cellId") == eu), {})
+    bench = s.get("benchChampions")
+    if bench is None:
+        bench = [{"championId": c} for c in s.get("benchChampionIds") or []]
+    return {
+        "fase": timer.get("phase"),
+        "restante_ms": timer.get("adjustedTimeLeftInPhase", 0),
+        "minha_acao": minha_acao,
+        "meu_time": time_(s.get("myTeam", [])),
+        "time_inimigo": time_(s.get("theirTeam", [])),
+        "bans": bans,
+        "feiticos": [meu.get("spell1Id") or 0, meu.get("spell2Id") or 0],
+        "skin": meu.get("selectedSkinId") or 0,
+        "pode_skin": s.get("allowSkinSelection", True) and bool(meu.get("championId")),
+        "banco": [b.get("championId") for b in bench if b.get("championId")] if s.get("benchEnabled") else None,
+        # ARAM: o modo permite rolar (allowRerolling), mas só rola quem tem rolagem guardada
+        "pode_rolar": bool(s.get("allowRerolling")),
+        "rolagens": s.get("rerollsRemaining") or 0,
+        # ARAM: Desordem e afins: no começo o jogador escolhe entre poucos cards de campeão
+        "cards": (lcu.get("/lol-lobby-team-builder/champ-select/v1/subset-champion-list") or [])
+        if s.get("allowSubsetChampionPicks") else [],
+        "trocas": trocas_selecao(s, eu),
+    }
+
+
+TIPOS_TROCA = {"campeao": "champion-swaps", "ordem": "pick-order-swaps", "posicao": "position-swaps"}
+
+
+def trocas_selecao(s, eu):
+    """Trocas possíveis ou pendentes com aliados: [{tipo, id, cell, estado}]."""
+    saida = []
+    chaves_sessao = {"campeao": "trades", "ordem": "pickOrderSwaps", "posicao": "positionSwaps"}
+    for tipo, rota in TIPOS_TROCA.items():
+        lista = s.get(chaves_sessao[tipo])
+        if lista is None:
+            lista = lcu.get(f"/lol-champ-select/v1/session/{rota}") or []
+        for t in lista:
+            estado_t = (t.get("state") or "").upper()
+            if t.get("cellId") == eu or estado_t in ("", "INVALID", "BUSY"):
+                continue
+            saida.append({"tipo": tipo, "id": t.get("id"), "cell": t.get("cellId"), "estado": estado_t})
+    return saida
+
+
+def conversa_selecao():
+    for c in lcu.get("/lol-chat/v1/conversations") or []:
+        if (c.get("type") or "").lower() == "championselect":
+            return c.get("id")
+    return None
+
+
+def mensagens_chat():
+    cid = conversa_selecao()
+    if not cid:
+        return {"ativo": False, "mensagens": []}
+    msgs = lcu.get(f"/lol-chat/v1/conversations/{quote(cid, safe='')}/messages") or []
+    me = lcu.get("/lol-chat/v1/me") or {}
+    s = lcu.get("/lol-champ-select/v1/session") or {}
+    nomes = campeoes()
+    por_summoner = {}
+    for m in s.get("myTeam", []):
+        if m.get("summonerId"):
+            por_summoner[m["summonerId"]] = m.get("gameName") or nomes.get(m.get("championId"), "") or "Aliado"
+    saida = []
+    for m in msgs[-40:]:
+        sistema = (m.get("type") or "").lower() not in ("chat", "groupchat")
+        if sistema and m.get("body") in ("joined_room", "left_room"):
+            continue  # avisos internos do cliente, sem texto legível
+        mine = bool(me) and (m.get("fromPid") == me.get("pid") or m.get("fromId") == me.get("id")
+                             or bool(me.get("summonerId") and m.get("fromSummonerId") == me.get("summonerId")))
+        nome = "Você" if mine else (m.get("fromGameName") or por_summoner.get(m.get("fromSummonerId")) or "Aliado")
+        saida.append({"id": m.get("id"), "texto": m.get("body", ""), "eu": mine, "sistema": sistema,
+                      "nome": "" if sistema else nome})
+    return {"ativo": True, "mensagens": saida}
+
+
+def extras_selecao():
+    """Opções que mudam pouco: páginas de runas, feitiços do modo e skins do campeão."""
+    if not _cache["perks"]:
+        _cache["perks"] = {p["id"]: p for p in (lcu.get("/lol-game-data/assets/v1/perks.json") or [])}
+    perks = _cache["perks"]
+    paginas = []
+    for p in lcu.get("/lol-perks/v1/pages") or []:
+        if not p.get("isValid", True):
+            continue
+        sel = p.get("selectedPerkIds") or []
+        chave = perks.get(sel[0], {}) if sel else {}
+        paginas.append({"id": p["id"], "nome": p.get("name", ""), "ativa": bool(p.get("current")),
+                        "icone": chave.get("iconPath") or p.get("primaryStyleIconPath") or "",
+                        "icone2": p.get("secondaryStyleIconPath") or ""})
+    sessao = (lcu.get("/lol-gameflow/v1/session") or {}).get("gameData") or {}
+    modo = (sessao.get("queue") or {}).get("gameMode") or "CLASSIC"
+    feiticos = [{"id": f["id"], "nome": f["name"], "icone": f.get("iconPath", "")}
+                for f in (lcu.get("/lol-game-data/assets/v1/summoner-spells.json") or [])
+                if f.get("id", 0) > 0 and modo in (f.get("gameModes") or [])]
+    skins = []
+    for k in lcu.get("/lol-champ-select/v1/skin-carousel-skins") or []:
+        if not k.get("unlocked") or k.get("disabled"):
+            continue
+        cromas = [{"id": c["id"], "nome": c.get("name", ""), "cor": (c.get("colors") or [""])[0]}
+                  for c in k.get("childSkins") or [] if c.get("unlocked") and not c.get("disabled")]
+        skins.append({"id": k["id"], "nome": k.get("name", ""), "imagem": k.get("tilePath") or "", "cromas": cromas})
+    return {"paginas": paginas, "feiticos": feiticos, "skins": skins, "modo": modo}
+
+
+GRUPOS_FILA = [("kSummonersRift", "Summoner's Rift"), ("kARAM", "ARAM"),
+               ("kAlternativeLeagueGameModes", "Outros modos"), ("kJade", "Outros modos")]
+FORA_DO_APP = {"TFT", "PRACTICETOOL"}  # TFT não é LoL; Modo Treino o cliente recusa criar por fora
+
+
+def filas_disponiveis():
+    """Filas que o cliente oferece agora, agrupadas como na tela de jogar."""
+    grupos, personalizadas = {}, []
+    for q in lcu.get("/lol-game-queues/v1/queues") or []:
+        if q.get("queueAvailability") != "Available" or (q.get("gameMode") or "") in FORA_DO_APP:
+            continue
+        nome = (q.get("description") or q.get("name") or "").strip()
+        if not nome:
+            continue
+        item = {"id": q["id"], "nome": nome, "ordem": q.get("gameSelectPriority", 0),
+                "temporaria": bool(q.get("isLimitedTimeQueue"))}
+        if q.get("isCustom"):
+            personalizadas.append(item)
+        elif q.get("isVisible"):
+            if q.get("category") == "VersusAi" or q.get("gameSelectCategory") == "kVersusAI":
+                grupo = "Contra IA"
+            else:
+                grupo = dict(GRUPOS_FILA).get(q.get("gameSelectModeGroup"), "Outros modos")
+            grupos.setdefault(grupo, []).append(item)
+    ordem = ["Summoner's Rift", "ARAM", "Outros modos", "Contra IA"]
+    saida = [{"grupo": g, "filas": sorted(grupos[g], key=lambda x: (-x["ordem"], x["nome"]))}
+             for g in ordem if g in grupos]
+    return {"grupos": saida, "personalizadas": sorted(personalizadas, key=lambda x: x["id"])}
+
+
+def membros_sala(lobby, eu_id):
+    membros = []
+    for m in lobby.get("members") or []:
+        membros.append({
+            "id": m.get("summonerId"),
+            "nome": m.get("gameName") or m.get("summonerName") or "Jogador",
+            "icone": m.get("summonerIconId") or 0,
+            "lider": bool(m.get("isLeader")),
+            "eu": m.get("summonerId") == eu_id,
+            "bot": bool(m.get("isBot")),
+            "posicoes": [m.get("firstPositionPreference") or "", m.get("secondPositionPreference") or ""],
+        })
+    return membros
+
+
+def convites_recebidos():
+    nomes = {}
+    saida = []
+    for c in lcu.get("/lol-lobby/v2/received-invitations") or []:
+        if (c.get("state") or "") != "Pending":
+            continue
+        fila = (c.get("gameConfig") or {}).get("queueId")
+        if fila not in nomes and fila is not None:
+            nomes.update(nomes_filas())
+        saida.append({"id": c.get("invitationId"), "de": c.get("fromSummonerName") or "Alguém",
+                      "fila": nomes.get(fila, "")})
+    return saida
+
+
+def estado():
+    fase = lcu.get("/lol-gameflow/v1/gameflow-phase")
+    if fase is None:
+        return {"conectado": False, "auto_aceitar": CONFIG["auto_aceitar"]}
+    conta = lcu.get("/lol-summoner/v1/current-summoner") or {}
+    out = {
+        "conectado": True,
+        "conta": f'{conta.get("gameName", "")}#{conta.get("tagLine", "")}',
+        "fase": fase,
+        "auto_aceitar": CONFIG["auto_aceitar"],
+        "convites": convites_recebidos() if fase in ("None", "Lobby") else [],
+    }
+    if fase in ("Lobby", "Matchmaking", "ReadyCheck"):
+        lobby = lcu.get("/lol-lobby/v2/lobby") or {}
+        local = lobby.get("localMember") or {}
+        busca = lcu.get("/lol-matchmaking/v1/search") or {}
+        rc = busca.get("readyCheck") or {}
+        out["lobby"] = {
+            "fila": (lobby.get("gameConfig") or {}).get("queueId"),
+            "posicoes": [local.get("firstPositionPreference"), local.get("secondPositionPreference")],
+            "usa_posicoes": (lobby.get("gameConfig") or {}).get("showPositionSelector", False),
+            "personalizada": bool((lobby.get("gameConfig") or {}).get("isCustom")),
+            "lider": local.get("isLeader", False),
+            "buscando": busca.get("searchState") == "Searching",
+            "tempo_fila": busca.get("timeInQueue", 0),
+            "estimado": busca.get("estimatedQueueTime", 0),
+            "nome": nomes_filas().get((lobby.get("gameConfig") or {}).get("queueId"), ""),
+            "membros": membros_sala(lobby, conta.get("summonerId")),
+            "max": (lobby.get("gameConfig") or {}).get("maxLobbySize", 5),
+            "pode_convidar": bool(local.get("allowedInviteOthers", True)),
+            "convidados": [{"nome": i.get("toSummonerName") or "", "estado": i.get("state") or ""}
+                           for i in lobby.get("invitations") or []
+                           if i.get("state") in ("Pending", "Requested")],
+        }
+        out["partida"] = {
+            "estado": rc.get("state"),
+            "resposta": rc.get("playerResponse"),
+            "timer": rc.get("timer", 0),
+        }
+    if fase == "ChampSelect":
+        out["selecao"] = resumo_selecao()
+    if fase == "InProgress":
+        out["jogo"] = jogo_em_andamento()
+    return out
+
+
+_ctx_jogo = ssl.create_default_context()
+_ctx_jogo.check_hostname = False
+_ctx_jogo.verify_mode = ssl.CERT_NONE  # API do próprio jogo, só 127.0.0.1
+
+
+def jogo_em_andamento():
+    """API do jogo aberto (porta 2999): só responde depois da tela de carregamento.
+    O evento GameStart marca o começo de verdade da partida."""
+    try:
+        with urllib.request.urlopen("https://127.0.0.1:2999/liveclientdata/eventdata", context=_ctx_jogo, timeout=1) as r:
+            eventos = json.loads(r.read()).get("Events") or []
+        with urllib.request.urlopen("https://127.0.0.1:2999/liveclientdata/gamestats", context=_ctx_jogo, timeout=1) as r:
+            tempo = json.loads(r.read()).get("gameTime", 0)
+    except (urllib.error.URLError, OSError, ValueError):
+        return {"comecou": False, "tempo": 0}
+    return {"comecou": any(e.get("EventName") == "GameStart" for e in eventos), "tempo": tempo}
+
+
+def acao_selecao(campeao, confirmar):
+    sel = resumo_selecao()
+    if not sel or not sel["minha_acao"]:
+        return 409, {"erro": "Não é sua vez de escolher ou banir."}
+    acao = sel["minha_acao"]["id"]
+    st, d = lcu.req("PATCH", f"/lol-champ-select/v1/session/actions/{acao}", {"championId": campeao})
+    if st >= 300 or st == 0:
+        return 502, {"erro": "O cliente recusou o campeão.", "detalhe": d}
+    if confirmar:
+        # o POST .../complete responde 204 mas é ignorado em alguns modos (visto no Modo Treino);
+        # PATCH com completed=true confirma em todos. O POST fica de reserva.
+        st, d = lcu.req("PATCH", f"/lol-champ-select/v1/session/actions/{acao}",
+                        {"championId": campeao, "completed": True})
+        if st >= 300 or st == 0:
+            st, d = lcu.req("POST", f"/lol-champ-select/v1/session/actions/{acao}/complete")
+        if st >= 300 or st == 0:
+            return 502, {"erro": "O cliente recusou a confirmação.", "detalhe": d}
+        time.sleep(0.4)
+        depois = resumo_selecao()
+        if depois and depois["minha_acao"] and depois["minha_acao"]["id"] == acao:
+            return 502, {"erro": "O cliente não confirmou. Tente de novo."}
+    return 200, {"ok": True}
+
+
+def vigia_auto_aceitar():
+    while True:
+        time.sleep(1)
+        if not CONFIG["auto_aceitar"]:
+            continue
+        rc = lcu.get("/lol-matchmaking/v1/ready-check")
+        if rc and rc.get("state") == "InProgress" and rc.get("playerResponse") == "None":
+            lcu.req("POST", "/lol-matchmaking/v1/ready-check/accept")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, status, dados):
+        corpo = json.dumps(dados, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _rede_permitida(self):
+        ip = ipaddress.ip_address(self.client_address[0])
+        if ip.is_loopback:
+            return True
+        # só a rede local (Wi-Fi/cabo de casa); nada da internet nem de VPN
+        return ip.is_private and ip not in ipaddress.ip_network("100.64.0.0/10")
+
+    def _autorizado(self):
+        if not self._rede_permitida():
+            return False
+        if not CONFIG["exigir_codigo"]:
+            return True
+        cookies = self.headers.get("Cookie", "")
+        for parte in cookies.split(";"):
+            nome, _, valor = parte.strip().partition("=")
+            if nome == "lolremoto" and hmac.compare_digest(valor, CONFIG["token"]):
+                return True
+        return False
+
+    def _corpo(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n))
+        except ValueError:
+            return {}
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/_painel":
+            # janela do programa no próprio PC (WebView2); de fora não existe
+            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+                return self._json(404, {"erro": "não encontrado"})
+            with open(os.path.join(PASTA_WEB, "painel.html"), "rb") as f:
+                corpo = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
+        if url.path == "/_local/mostrar":
+            # outra cópia do programa foi aberta: mostra a janela desta (só aceito do próprio PC)
+            if ipaddress.ip_address(self.client_address[0]).is_loopback and ao_pedir_janela:
+                ao_pedir_janela()
+            return self._json(200, {"ok": True})
+        if url.path in ESTATICOS and self._rede_permitida():
+            arquivo, tipo = ESTATICOS[url.path]
+            with open(os.path.join(PASTA_WEB, arquivo), "rb") as f:
+                corpo = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
+        if url.path == "/":
+            token = parse_qs(url.query).get("t", [""])[0]
+            # link do QR code: entrega a página já nesta resposta (sem redirecionar) e grava o cookie.
+            # SameSite=Lax: aberto pela câmera, o celular trata o link como vindo de fora e não mandaria
+            # um cookie Strict; a página tira o código da barra de endereço sozinha.
+            pelo_qr = bool(token) and hmac.compare_digest(token, CONFIG["token"]) and self._rede_permitida()
+            if not pelo_qr and not self._autorizado():
+                corpo = "Leia o QR code mostrado no programa Os Trolls - LoL Remoto, no PC.".encode()
+                self.send_response(403)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(corpo)
+                return
+            with open(ARQ_PAGINA, "rb") as f:
+                corpo = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            if pelo_qr:
+                self.send_header("Set-Cookie", f"lolremoto={token}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly")
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
+        if not self._autorizado():
+            return self._json(403, {"erro": "sem acesso"})
+        if url.path == "/api/estado":
+            return self._json(200, estado())
+        if url.path == "/api/filas":
+            return self._json(200, filas_disponiveis())
+        if url.path == "/api/amigos":
+            amigos = []
+            for f in lcu.get("/lol-chat/v1/friends") or []:
+                if f.get("availability") in (None, "offline") or not f.get("summonerId"):
+                    continue
+                lol = f.get("lol") or {}
+                amigos.append({"id": f["summonerId"], "nome": f.get("gameName") or f.get("name") or "",
+                               "tag": f.get("gameTag") or "", "icone": f.get("icon") or 0,
+                               "disponivel": f.get("availability"), "produto": f.get("productName") or "",
+                               "no_lol": f.get("product") == "league_of_legends",
+                               # só entra em sala do LoL quem está no cliente do LoL/TFT (não no celular nem no VALORANT)
+                               "pode": f.get("availability") != "mobile"
+                                       and f.get("product") in ("league_of_legends", "teamfighttactics"),
+                               "status": lol.get("gameStatus") or ""})
+            # no celular (app da Riot) não dá para entrar em sala; esses vão para o fim
+            amigos.sort(key=lambda a: (not a["pode"], not a["no_lol"], a["disponivel"] != "chat", a["nome"].lower()))
+            return self._json(200, {"amigos": amigos})
+        if url.path == "/api/selecao/extras":
+            return self._json(200, extras_selecao())
+        if url.path == "/api/chat":
+            return self._json(200, mensagens_chat())
+        if url.path == "/img/asset":
+            caminho = parse_qs(url.query).get("p", [""])[0]
+            if not caminho.startswith("/lol-game-data/assets/") or ".." in caminho:
+                return self._json(400, {"erro": "caminho inválido"})
+            img = _cache["assets"].get(caminho)
+            if img is None:
+                st, img = lcu.req("GET", quote(caminho, safe="/._-"), bruto=True)
+                if st != 200:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if len(_cache["assets"]) < 2000:
+                    _cache["assets"][caminho] = img
+            final = caminho.lower().rsplit(".", 1)[-1]
+            tipo = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml",
+                    "webp": "image/webp"}.get(final, "image/png")
+            self.send_response(200)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Cache-Control", "max-age=604800")
+            self.send_header("Content-Length", str(len(img)))
+            self.end_headers()
+            self.wfile.write(img)
+            return
+        if url.path == "/api/campeoes":
+            mapa = campeoes()
+            escolhiveis = lcu.get("/lol-champ-select/v1/pickable-champion-ids")
+            baniveis = lcu.get("/lol-champ-select/v1/bannable-champion-ids")
+            return self._json(200, {
+                "todos": [{"id": i, "nome": n} for i, n in sorted(mapa.items(), key=lambda x: x[1])],
+                "escolhiveis": escolhiveis,
+                "baniveis": baniveis,
+            })
+        if url.path.startswith("/img/campeao/"):
+            try:
+                cid = int(url.path.rsplit("/", 1)[1])
+            except ValueError:
+                return self._json(400, {"erro": "id inválido"})
+            img = _cache["icones"].get(cid)
+            if img is None:
+                st, img = lcu.req("GET", f"/lol-game-data/assets/v1/champion-icons/{cid}.png", bruto=True)
+                if st != 200:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                _cache["icones"][cid] = img
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Cache-Control", "max-age=604800")
+            self.send_header("Content-Length", str(len(img)))
+            self.end_headers()
+            self.wfile.write(img)
+            return
+        self._json(404, {"erro": "não encontrado"})
+
+    def do_POST(self):
+        if not self._autorizado():
+            return self._json(403, {"erro": "sem acesso"})
+        rota = urlparse(self.path).path
+        c = self._corpo()
+
+        def repassa(metodo, caminho, corpo=None):
+            st, d = lcu.req(metodo, caminho, corpo)
+            if st == 0:
+                return self._json(503, {"erro": "Cliente do LoL fechado."})
+            if st >= 300:
+                msg = (d or {}).get("message") if isinstance(d, dict) else None
+                return self._json(502, {"erro": msg or f"O cliente respondeu {st}."})
+            return self._json(200, {"ok": True})
+
+        if rota == "/api/fila/criar":
+            try:
+                fila = int(c.get("fila", 0))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Fila inválida."})
+            disponiveis = filas_disponiveis()
+            if any(f["id"] == fila for f in disponiveis["personalizadas"]):
+                # personalizada: o cliente decide mapa e tipo de escolha só pelo queueId
+                return repassa("POST", "/lol-lobby/v2/lobby", dict(SALA_PERSONALIZADA, queueId=fila))
+            if not any(f["id"] == fila for g in disponiveis["grupos"] for f in g["filas"]):
+                return self._json(400, {"erro": "Essa fila não está disponível agora."})
+            return repassa("POST", "/lol-lobby/v2/lobby", {"queueId": fila})
+        if rota == "/api/convidar":
+            try:
+                alvo = int(c.get("id"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Amigo inválido."})
+            return repassa("POST", "/lol-lobby/v2/lobby/invitations", [{"toSummonerId": alvo}])
+        if rota == "/api/membro":
+            acao = c.get("acao")
+            try:
+                alvo = int(c.get("id"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Jogador inválido."})
+            if acao not in ("kick", "promote"):
+                return self._json(400, {"erro": "Ação inválida."})
+            return repassa("POST", f"/lol-lobby/v2/lobby/members/{alvo}/{acao}")
+        if rota == "/api/convite":
+            acao, cid = c.get("acao"), str(c.get("id") or "")
+            if acao not in ("accept", "decline") or not cid:
+                return self._json(400, {"erro": "Convite inválido."})
+            return repassa("POST", f"/lol-lobby/v2/received-invitations/{quote(cid, safe='')}/{acao}")
+        if rota == "/api/fila/iniciar-personalizada":
+            return repassa("POST", "/lol-lobby/v1/lobby/custom/start-champ-select")
+        if rota == "/api/fila/sair":
+            return repassa("DELETE", "/lol-lobby/v2/lobby")
+        if rota == "/api/fila/buscar":
+            return repassa("POST", "/lol-lobby/v2/lobby/matchmaking/search")
+        if rota == "/api/fila/parar":
+            return repassa("DELETE", "/lol-lobby/v2/lobby/matchmaking/search")
+        if rota == "/api/fila/posicoes":
+            p1, p2 = c.get("primeira"), c.get("segunda")
+            if p1 not in POSICOES or p2 not in POSICOES:
+                return self._json(400, {"erro": "Posição inválida."})
+            return repassa("PUT", "/lol-lobby/v2/lobby/members/localMember/position-preferences",
+                           {"firstPreference": p1, "secondPreference": p2})
+        if rota == "/api/partida/aceitar":
+            return repassa("POST", "/lol-matchmaking/v1/ready-check/accept")
+        if rota == "/api/partida/recusar":
+            return repassa("POST", "/lol-matchmaking/v1/ready-check/decline")
+        if rota == "/api/auto-aceitar":
+            CONFIG["auto_aceitar"] = bool(c.get("ligado"))
+            salvar_config(CONFIG)
+            return self._json(200, {"ok": True, "auto_aceitar": CONFIG["auto_aceitar"]})
+        if rota == "/api/runas":
+            try:
+                pagina = int(c.get("pagina"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Página inválida."})
+            return repassa("PUT", "/lol-perks/v1/currentpage", pagina)
+        if rota == "/api/feiticos":
+            try:
+                f1, f2 = int(c.get("f1")), int(c.get("f2"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Feitiço inválido."})
+            return repassa("PATCH", "/lol-champ-select/v1/session/my-selection", {"spell1Id": f1, "spell2Id": f2})
+        if rota == "/api/skin":
+            try:
+                skin = int(c.get("skin"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Skin inválida."})
+            return repassa("PATCH", "/lol-champ-select/v1/session/my-selection", {"selectedSkinId": skin})
+        if rota == "/api/troca":
+            tipo, acao = c.get("tipo"), c.get("acao")
+            if tipo not in TIPOS_TROCA or acao not in ("request", "accept", "decline", "cancel"):
+                return self._json(400, {"erro": "Troca inválida."})
+            try:
+                tid = int(c.get("id"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Troca inválida."})
+            return repassa("POST", f"/lol-champ-select/v1/session/{TIPOS_TROCA[tipo]}/{tid}/{acao}")
+        if rota == "/api/aram/rolar":
+            return repassa("POST", "/lol-champ-select/v1/session/my-selection/reroll")
+        if rota == "/api/aram/banco":
+            try:
+                campeao = int(c.get("campeao"))
+            except (TypeError, ValueError):
+                return self._json(400, {"erro": "Campeão inválido."})
+            return repassa("POST", f"/lol-champ-select/v1/session/bench/swap/{campeao}")
+        if rota == "/api/chat":
+            texto = str(c.get("texto", "")).strip()[:500]
+            cid = conversa_selecao()
+            if not texto or not cid:
+                return self._json(400, {"erro": "Sem chat da seleção agora."})
+            return repassa("POST", f"/lol-chat/v1/conversations/{quote(cid, safe='')}/messages",
+                           {"body": texto, "type": "chat"})
+        if rota in ("/api/selecao/marcar", "/api/selecao/confirmar"):
+            try:
+                campeao = int(c.get("campeao", 0))
+            except (TypeError, ValueError):
+                campeao = 0
+            if campeao <= 0:
+                return self._json(400, {"erro": "Campeão inválido."})
+            st, d = acao_selecao(campeao, rota.endswith("confirmar"))
+            return self._json(st, d)
+        self._json(404, {"erro": "não encontrado"})
+

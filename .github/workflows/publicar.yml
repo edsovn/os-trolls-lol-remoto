@@ -1,0 +1,62 @@
+name: Publicar versão
+
+# Criar uma tag vX.Y.Z publica a versão: compila o .exe, gera o .sha256 e cria a página em Releases.
+# O programa instalado nos PCs confere essa página para se atualizar sozinho.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Aplicar o número da versão (vem da tag)
+        shell: pwsh
+        working-directory: programa
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          $p = $v.Split(".")
+          (Get-Content ostrolls/config.py -Raw) -replace 'VERSAO = "[^"]*"', "VERSAO = `"$v`"" | Set-Content ostrolls/config.py -NoNewline -Encoding utf8
+          $t = Get-Content versao.txt -Raw
+          $t = $t -replace '\(\d+, \d+, \d+, 0\)', "($($p[0]), $($p[1]), $($p[2]), 0)"
+          $t = $t -replace "'(File|Product)Version', '[^']*'", "'`$1Version', '$v'"
+          Set-Content versao.txt $t -NoNewline -Encoding utf8
+
+      - name: Compilar
+        shell: cmd
+        working-directory: programa
+        run: compilar.bat
+
+      - name: Gerar SHA-256
+        shell: pwsh
+        working-directory: programa/dist
+        run: |
+          $h = (Get-FileHash OsTrolls-LoLRemoto.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  OsTrolls-LoLRemoto.exe" | Out-File OsTrolls-LoLRemoto.exe.sha256 -Encoding ascii -NoNewline
+
+      - name: Notas da versão (do CHANGELOG)
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $texto = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($texto, "(?ms)^## $([regex]::Escape($tag))\s*\r?\n(.*?)(?=^## |\z)")
+          $notas = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "Versão $tag." }
+          $notas | Out-File notas.md -Encoding utf8
+
+      - name: Publicar em Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Os Trolls - LoL Remoto ${{ github.ref_name }}
+          body_path: notas.md
+          files: |
+            programa/dist/OsTrolls-LoLRemoto.exe
+            programa/dist/OsTrolls-LoLRemoto.exe.sha256

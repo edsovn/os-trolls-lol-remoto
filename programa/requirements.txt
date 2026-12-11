@@ -1,0 +1,4 @@
+pillow>=10
+pystray>=0.19
+qrcode>=7.4
+pywebview>=5

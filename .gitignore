@@ -1,0 +1,10 @@
+# compilação
+programa/build/
+programa/dist/
+*.spec
+__pycache__/
+*.pyc
+
+# dados locais de quem roda pelo código-fonte
+config.json
+*.log
