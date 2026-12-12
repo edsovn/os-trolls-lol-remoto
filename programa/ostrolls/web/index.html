@@ -75,6 +75,9 @@ select { font: inherit; background: var(--painel2); color: var(--texto); border:
 .bans { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
 .bans img { width: 26px; height: 26px; border-radius: 6px; filter: grayscale(1); opacity: .7; }
 .vez { text-align: center; font-weight: 700; padding: 10px; border-radius: 10px; margin-bottom: 12px; }
+#vez-barra { display: flex; justify-content: center; align-items: center; gap: 10px; }
+#relogio { font-variant-numeric: tabular-nums; font-size: 18px; min-width: 2ch; }
+#relogio:empty { display: none; }
 .vez.pick { background: var(--destaque); color: var(--destaque-txt); }
 .vez.ban { background: var(--perigo); color: #fff; }
 .vez.espera { background: var(--painel2); color: var(--suave); font-weight: 600; }
@@ -129,7 +132,7 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 /* cards de campeão (ARAM: Desordem) */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
 .cards button { background: var(--painel2); border: 2px solid var(--borda); border-radius: 14px; padding: 8px; color: var(--texto); font: inherit; font-weight: 700; }
-.cards button img { width: 100%; aspect-ratio: 1; border-radius: 10px; display: block; margin-bottom: 6px; }
+.cards button img { width: 70%; aspect-ratio: 1; border-radius: 10px; display: block; margin: 0 auto 6px; }
 .cards button:active { border-color: var(--destaque); }
 /* extras da seleção */
 .trocas-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--borda); }
@@ -236,13 +239,17 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
   <section class="aba" id="aba-selecao">
     <div id="sem-selecao" class="vazio">Você não está na seleção de campeões.</div>
     <div id="com-selecao" hidden>
-      <div class="vez espera" id="vez">Aguardando</div>
+      <div class="vez espera" id="vez-barra"><span id="vez">Aguardando</span><span id="relogio">0</span></div>
       <div class="cartao" id="cards-c" hidden>
         <h2>Escolha seu card</h2>
         <div class="cards" id="cards"></div>
       </div>
+      <div class="cartao" id="escolha" hidden>
+        <input type="search" id="busca" placeholder="Buscar campeão" autocomplete="off">
+        <div class="campeoes" id="lista"></div>
+      </div>
       <div class="cartao">
-        <div class="linha"><h2 style="margin:0" id="fase-selecao">Seleção</h2><span class="grande" id="relogio" style="font-size:22px">0</span></div>
+        <div class="linha"><h2 style="margin:0" id="fase-selecao">Seleção</h2></div>
         <div class="times" style="margin-top:10px">
           <div class="aliados" id="meu-time"></div>
           <div class="inimigos" id="time-inimigo"></div>
@@ -257,10 +264,6 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
       <div class="cartao" id="trocas" hidden>
         <h2>Trocas</h2>
         <div id="trocas-lista"></div>
-      </div>
-      <div class="cartao" id="escolha" hidden>
-        <input type="search" id="busca" placeholder="Buscar campeão" autocomplete="off">
-        <div class="campeoes" id="lista"></div>
       </div>
       <div class="cartao" id="skins-c" hidden>
         <h2>Skin</h2>
@@ -539,13 +542,14 @@ function desenharSelecao() {
   $("sem-selecao").hidden = !!s;
   $("com-selecao").hidden = !s;
   if (!s) { escolhido = 0; atualizarConfirmar(); return; }
-  $("relogio").textContent = Math.max(0, Math.ceil(s.restante_ms / 1000));
+  const seg = Math.max(0, Math.ceil((s.restante_ms || 0) / 1000));
+  $("relogio").textContent = seg ? seg + "s" : "";
   $("fase-selecao").textContent = { PLANNING: "Declarando", BAN_PICK: "Bans e picks", FINALIZATION: "Finalizando" }[s.fase] || "Seleção";
   $("meu-time").innerHTML = s.meu_time.map(jogadorHtml).join("");
   $("time-inimigo").innerHTML = s.time_inimigo.map(jogadorHtml).join("");
   $("bans").innerHTML = [...s.bans.aliados, ...s.bans.inimigos].map(id => `<img src="${icone(id)}" alt="">`).join("");
   const a = s.minha_acao;
-  $("vez").className = "vez " + (a ? a.tipo : "espera");
+  $("vez-barra").className = "vez " + (a ? a.tipo : "espera");
   $("vez").textContent = a ? (a.tipo === "ban" ? "Sua vez de BANIR" : "Sua vez de ESCOLHER") : "Aguardando sua vez";
   $("escolha").hidden = !a;
   const cards = a && a.tipo === "pick" ? (s.cards || []) : [];

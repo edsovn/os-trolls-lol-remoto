@@ -5,7 +5,7 @@ import secrets
 import sys
 
 NOME = "Os Trolls - LoL Remoto"
-VERSAO = "1.0.2"
+VERSAO = "1.0.3"
 
 PASTA_DADOS = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), NOME)
 ARQ_CONFIG = os.path.join(PASTA_DADOS, "config.json")

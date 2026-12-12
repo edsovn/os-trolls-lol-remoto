@@ -1,5 +1,11 @@
 # Novidades
 
+## v1.0.3
+
+- Seleção: a lista de campeões para escolher/banir fica no topo, acima dos times.
+- O tempo restante aparece na barra do topo ("Sua vez de ESCOLHER 23s"), também na escolha dos cards.
+- ARAM: Desordem: os cards de campeão ficaram um pouco menores.
+
 ## v1.0.2
 
 - ARAM: o Banco do ARAM fica acima das Trocas na seleção.
