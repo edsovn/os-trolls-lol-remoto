@@ -115,6 +115,16 @@ def nomes_filas():
     return mapa
 
 
+def tempo_restante(timer):
+    """O cliente só atualiza o tempo da fase quando algo muda na seleção: desconta o que passou desde então
+    (internalNowInEpochMs é o relógio deste PC no momento da foto)."""
+    restante = timer.get("adjustedTimeLeftInPhase") or 0
+    foto = timer.get("internalNowInEpochMs") or 0
+    if foto and not timer.get("isInfinite"):
+        restante -= max(0, time.time() * 1000 - foto)
+    return max(0, int(restante))
+
+
 def resumo_selecao():
     s = lcu.get("/lol-champ-select/v1/session")
     if not s:
@@ -150,7 +160,7 @@ def resumo_selecao():
         bench = [{"championId": c} for c in s.get("benchChampionIds") or []]
     return {
         "fase": timer.get("phase"),
-        "restante_ms": timer.get("adjustedTimeLeftInPhase", 0),
+        "restante_ms": tempo_restante(timer),
         "minha_acao": minha_acao,
         "meu_time": time_(s.get("myTeam", []), True),
         "time_inimigo": time_(s.get("theirTeam", []), False),

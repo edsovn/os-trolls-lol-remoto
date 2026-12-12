@@ -539,13 +539,20 @@ function jogadorHtml(j) {
     <div class="nome">${j.eu ? "Você" : esc(j.nome || pos || "—")}${pos && (j.eu || j.nome) ? `<div class="suave">${pos}</div>` : ""}</div></div>`;
 }
 let ordemCards = [];
+let prazoSelecao = 0;
+function desenharRelogio() {
+  const seg = prazoSelecao ? Math.max(0, Math.ceil((prazoSelecao - Date.now()) / 1000)) : 0;
+  const txt = seg ? seg + "s" : "";
+  if ($("relogio").textContent !== txt) $("relogio").textContent = txt;
+}
+setInterval(desenharRelogio, 250);
 function desenharSelecao() {
   const s = est.selecao;
   $("sem-selecao").hidden = !!s;
   $("com-selecao").hidden = !s;
-  if (!s) { escolhido = 0; atualizarConfirmar(); return; }
-  const seg = Math.max(0, Math.ceil((s.restante_ms || 0) / 1000));
-  $("relogio").textContent = seg ? seg + "s" : "";
+  if (!s) { escolhido = 0; prazoSelecao = 0; atualizarConfirmar(); return; }
+  prazoSelecao = s.restante_ms ? Date.now() + s.restante_ms : 0;
+  desenharRelogio();
   $("fase-selecao").textContent = { PLANNING: "Declarando", BAN_PICK: "Bans e picks" }[s.fase] || "Times";
   $("meu-time").innerHTML = s.meu_time.map(jogadorHtml).join("");
   $("time-inimigo").innerHTML = s.time_inimigo.map(jogadorHtml).join("");

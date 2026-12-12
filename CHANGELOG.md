@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.0.5
+
+- O contador de tempo da seleção agora desce a cada segundo (antes ficava travado e só pulava quando algo mudava na seleção).
+
 ## v1.0.4
 
 - ARAM: o Banco do ARAM fica acima dos times.
