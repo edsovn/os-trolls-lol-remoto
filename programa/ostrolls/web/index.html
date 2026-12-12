@@ -133,7 +133,8 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
 .cards button { background: var(--painel2); border: 2px solid var(--borda); border-radius: 14px; padding: 8px; color: var(--texto); font: inherit; font-weight: 700; }
 .cards button img { width: 70%; aspect-ratio: 1; border-radius: 10px; display: block; margin: 0 auto 6px; }
-.cards button:active { border-color: var(--destaque); }
+.cards button:active, .cards button.sel { border-color: var(--destaque); }
+.cards button.sel { background: var(--painel); }
 /* extras da seleção */
 .trocas-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--borda); }
 .trocas-item:first-child { border-top: 0; }
@@ -248,6 +249,11 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
         <input type="search" id="busca" placeholder="Buscar campeão" autocomplete="off">
         <div class="campeoes" id="lista"></div>
       </div>
+      <div class="cartao" id="aram" hidden>
+        <h2>Banco do ARAM</h2>
+        <div class="icones" id="banco"></div>
+        <div class="linha" id="linha-rolar" style="margin-top:10px"><button class="bt" id="bt-rolar">Rolar de novo</button></div>
+      </div>
       <div class="cartao">
         <div class="linha"><h2 style="margin:0" id="fase-selecao">Seleção</h2></div>
         <div class="times" style="margin-top:10px">
@@ -255,11 +261,6 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
           <div class="inimigos" id="time-inimigo"></div>
         </div>
         <div class="bans" id="bans"></div>
-      </div>
-      <div class="cartao" id="aram" hidden>
-        <h2>Banco do ARAM</h2>
-        <div class="icones" id="banco"></div>
-        <div class="linha" id="linha-rolar" style="margin-top:10px"><button class="bt" id="bt-rolar">Rolar de novo</button></div>
       </div>
       <div class="cartao" id="trocas" hidden>
         <h2>Trocas</h2>
@@ -537,6 +538,7 @@ function jogadorHtml(j) {
   return `<div class="jogador${j.eu ? " eu" : ""}"><img class="icone${!j.campeao && j.intencao ? " intencao" : ""}" src="${icone(id)}" alt="">
     <div class="nome">${j.eu ? "Você" : esc(j.nome || pos || "—")}${pos && (j.eu || j.nome) ? `<div class="suave">${pos}</div>` : ""}</div></div>`;
 }
+let ordemCards = [];
 function desenharSelecao() {
   const s = est.selecao;
   $("sem-selecao").hidden = !!s;
@@ -544,7 +546,7 @@ function desenharSelecao() {
   if (!s) { escolhido = 0; atualizarConfirmar(); return; }
   const seg = Math.max(0, Math.ceil((s.restante_ms || 0) / 1000));
   $("relogio").textContent = seg ? seg + "s" : "";
-  $("fase-selecao").textContent = { PLANNING: "Declarando", BAN_PICK: "Bans e picks", FINALIZATION: "Finalizando" }[s.fase] || "Seleção";
+  $("fase-selecao").textContent = { PLANNING: "Declarando", BAN_PICK: "Bans e picks" }[s.fase] || "Times";
   $("meu-time").innerHTML = s.meu_time.map(jogadorHtml).join("");
   $("time-inimigo").innerHTML = s.time_inimigo.map(jogadorHtml).join("");
   $("bans").innerHTML = [...s.bans.aliados, ...s.bans.inimigos].map(id => `<img src="${icone(id)}" alt="">`).join("");
@@ -552,12 +554,17 @@ function desenharSelecao() {
   $("vez-barra").className = "vez " + (a ? a.tipo : "espera");
   $("vez").textContent = a ? (a.tipo === "ban" ? "Sua vez de BANIR" : "Sua vez de ESCOLHER") : "Aguardando sua vez";
   $("escolha").hidden = !a;
-  const cards = a && a.tipo === "pick" ? (s.cards || []) : [];
+  let cards = a && a.tipo === "pick" ? (s.cards || []) : [];
+  // o cliente reordena a lista depois de cada escolha: mantém a ordem em que os cards apareceram
+  const mesmos = cards.length === ordemCards.length && cards.every(c => ordemCards.includes(c));
+  if (!mesmos) ordemCards = cards.slice();
+  cards = ordemCards.slice();
+  const meuCampeao = ((s.meu_time || []).find(j => j.eu) || {}).campeao || 0;
   $("cards-c").hidden = !cards.length;
-  const chaveCards = cards.join(",");
+  const chaveCards = cards.join(",") + "|" + meuCampeao;
   if ($("cards").dataset.chave !== chaveCards) {
     $("cards").dataset.chave = chaveCards;
-    $("cards").innerHTML = cards.map(c => `<button data-id="${c}"><img src="${icone(c)}" alt="">${esc(nomeCampeao(c))}</button>`).join("");
+    $("cards").innerHTML = cards.map(c => `<button data-id="${c}"${c === meuCampeao ? ' class="sel"' : ""}><img src="${icone(c)}" alt="">${esc(nomeCampeao(c))}</button>`).join("");
   }
   if (cards.length) $("escolha").hidden = true;  // com cards, a lista completa não vale
   if (a && campeoes && tipoLista !== a.tipo) { tipoLista = a.tipo; escolhido = a.campeao || 0; desenharLista(); }

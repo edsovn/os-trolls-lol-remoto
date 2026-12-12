@@ -1,5 +1,11 @@
 # Novidades
 
+## v1.0.4
+
+- ARAM: o Banco do ARAM fica acima dos times.
+- O bloco dos times se chama "Times" na parte final da seleção (antes aparecia "Finalizando").
+- ARAM: Desordem: os cards não mudam mais de lugar depois da escolha, e o card escolhido fica destacado.
+
 ## v1.0.3
 
 - Seleção: a lista de campeões para escolher/banir fica no topo, acima dos times.
