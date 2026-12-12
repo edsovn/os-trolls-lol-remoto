@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.0.2
+
+- ARAM: o Banco do ARAM fica acima das Trocas na seleção.
+
 ## v1.0.1
 
 - Os nomes dos jogadores voltam a aparecer na sala, nos convites e no chat da seleção (o cliente do LoL parou de
