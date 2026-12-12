@@ -60,6 +60,7 @@ class Api:
             "abrir_lol": CONFIG.get("abrir_lol", False),
             "fechar_com_lol": CONFIG.get("fechar_com_lol", False),
             "aba": CONFIG.get("aba", "conectar"),
+            "atualizacao": i.oferta,
         }
 
     def guardar_aba(self, nome):
@@ -101,6 +102,14 @@ class Api:
         if nome in LINKS:
             webbrowser.open(LINKS[nome])
 
+    def atualizar_agora(self):
+        threading.Thread(target=self._i.instalar_atualizacao, daemon=True).start()
+
+    def atualizar_depois(self):
+        # volta a oferecer na próxima verificação
+        if not self._i.atualizando:
+            self._i.oferta = None
+
     def ocultar(self):
         self._i.ocultar()
 
@@ -116,6 +125,8 @@ class Interface:
         self.lol_aberto = False
         self.saindo = False
         self.atualizando = False
+        self.oferta = None  # atualização oferecida no painel: {versao, atual, notas, progresso, erro}
+        self._info_atualizacao = None
         self._qr_cache = (None, "")
         self._timer_salvar = None
 
@@ -221,33 +232,39 @@ class Interface:
             time.sleep(atualizacao.INTERVALO)
 
     def _oferecer_atualizacao(self, info):
+        """Mostra o aviso dentro da janela do programa (o painel lê `oferta` em api.estado)."""
+        self._info_atualizacao = info
+        self.oferta = {"versao": info["versao"], "atual": VERSAO, "notas": info["notas"][:1500],
+                       "progresso": None, "erro": ""}
         self.mostrar()
-        notas = info["notas"][:600] + ("…" if len(info["notas"]) > 600 else "")
-        texto = f"Saiu a versão {info['versao']} (você tem a {VERSAO}).\n\n"
-        if notas:
-            texto += notas + "\n\n"
-        texto += "Atualizar agora? O programa fecha e abre de novo sozinho, em poucos segundos."
-        # Sim/Não, sempre na frente (MB_YESNO | MB_ICONQUESTION | MB_TOPMOST); 6 = Sim
-        if ctypes.windll.user32.MessageBoxW(None, texto, NOME, 0x4 | 0x20 | 0x40000) != 6:
+        self._painel_atualizar()
+
+    def instalar_atualizacao(self):
+        if self.atualizando or not self.oferta:
             return
         self.atualizando = True
+        self.oferta = dict(self.oferta, progresso=0, erro="")
+        self._painel_atualizar()
 
         def progresso(fracao):
-            self._status(f"Baixando atualização… {int(fracao * 100)}%")
+            if int(fracao * 100) != self.oferta["progresso"]:
+                self.oferta = dict(self.oferta, progresso=int(fracao * 100))
+                self._painel_atualizar()
 
         try:
-            novo = atualizacao.instalar(info, progresso)
+            novo = atualizacao.instalar(self._info_atualizacao, progresso)
         except Exception as e:
             self.atualizando = False
-            motivo = str(e) or type(e).__name__
-            ctypes.windll.user32.MessageBoxW(None, f"Não deu para atualizar agora.\n\n{motivo}", NOME, 0x10)
+            self.oferta = dict(self.oferta, progresso=None, erro=str(e) or type(e).__name__)
+            self._painel_atualizar()
             return
         self.sair()
         atualizacao.reabrir(novo)
 
-    def _status(self, texto):
+    def _painel_atualizar(self):
+        # pede ao painel para ler o estado já (sem esperar o ciclo de 3 s)
         try:
-            self.janela.evaluate_js(f"document.getElementById('status').textContent = {texto!r}")
+            self.janela.evaluate_js("typeof atualizar === 'function' && api && atualizar()")
         except Exception:
             pass
 

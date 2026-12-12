@@ -1,5 +1,19 @@
 # Novidades
 
+## v1.0.1
+
+- Os nomes dos jogadores voltam a aparecer na sala, nos convites e no chat da seleção (o cliente do LoL parou de
+  mandá-los e todos apareciam como "Jogador").
+- O aviso de atualização agora aparece dentro da janela do programa, com as novidades e a barra de progresso.
+- ARAM: Desordem: os cards de campeão ficam no topo da seleção, já que são a primeira escolha.
+- O celular vibra e apita quando a partida é encontrada (com o aceitar automático desligado).
+- Durante a seleção e a partida, "Criar sala" avisa que não dá para criar agora, em vez de listar as filas.
+- Erros do cliente aparecem em português.
+- Layout: a bolinha de online dos amigos não pula mais de linha; nomes longos não estouram a tela na seleção, nos
+  convites e nas trocas; links compridos quebram no chat; ícone no lugar do círculo vazio de quem foi convidado;
+  botões mais compactos em celulares estreitos.
+- Abrir um .exe antigo baixado (ex.: o que ficou em Downloads) não volta mais a instalação para a versão antiga.
+
 ## v1.0.0
 
 Primeira versão pública.

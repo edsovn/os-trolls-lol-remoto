@@ -68,6 +68,14 @@ def atualizar_registro():
         pass
 
 
+def versao_instalada():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CHAVE_DESINSTALAR) as k:
+            return str(winreg.QueryValueEx(k, "DisplayVersion")[0])
+    except OSError:
+        return ""
+
+
 def instalado_aqui():
     return os.path.normcase(os.path.abspath(sys.executable)) == os.path.normcase(EXE_INSTALADO)
 
@@ -77,6 +85,11 @@ def instalar_e_abrir(argumentos):
     Retorna True se instalou e abriu a cópia instalada (esta deve encerrar)."""
     if not getattr(sys, "frozen", False) or instalado_aqui():
         return False
+    from .atualizacao import _versao, ambiente_limpo
+    if os.path.exists(EXE_INSTALADO) and _versao(versao_instalada()) > _versao(VERSAO):
+        # .exe antigo (ex.: o que ficou em Downloads) e a instalada já se atualizou: só abre a instalada
+        subprocess.Popen([EXE_INSTALADO] + list(argumentos), cwd=PASTA_INSTALACAO, env=ambiente_limpo())
+        return True
     os.makedirs(PASTA_INSTALACAO, exist_ok=True)
     for tentativa in range(10):  # a cópia instalada pode estar fechando
         try:
@@ -89,7 +102,6 @@ def instalar_e_abrir(argumentos):
     for atalho in atalhos():
         _criar_atalho(atalho, EXE_INSTALADO)
     _registrar_desinstalacao()
-    from .atualizacao import ambiente_limpo
     subprocess.Popen([EXE_INSTALADO] + list(argumentos), cwd=PASTA_INSTALACAO, env=ambiente_limpo())
     return True
 

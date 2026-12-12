@@ -27,7 +27,7 @@ ESTATICOS = {
     "/icones/icone-mascara-512.png": ("icones/icone-mascara-512.png", "image/png"),
     "/icones/apple-180.png": ("icones/apple-180.png", "image/png"),
 }
-_cache = {"campeoes": None, "icones": {}, "filas": None, "assets": {}, "perks": None}
+_cache = {"campeoes": None, "icones": {}, "filas": None, "assets": {}, "perks": None, "nomes": {}}
 _trava_cache = threading.Lock()
 ao_pedir_janela = None  # a interface registra aqui a função que mostra a janela
 
@@ -61,6 +61,47 @@ def campeoes():
     return mapa
 
 
+# respostas do cliente que aparecem quando a tela do celular ficou para trás (a fase já mudou)
+ERROS_CLIENTE = {
+    "not attached to a matchmaking queue": "A partida encontrada já não está esperando resposta.",
+    "no active delegate": "A seleção de campeões já terminou.",
+    "no active champ select": "A seleção de campeões já terminou.",
+    "lobby_not_found": "Você não está numa sala agora.",
+    "lobby not found": "Você não está numa sala agora.",
+    "invalid_lobby": "Essa sala não pode ser criada agora.",
+    "gatekeeper": "A Riot bloqueou a fila por enquanto (penalidade ou fila fechada).",
+}
+
+
+def traduz_erro(msg):
+    if not msg:
+        return ""
+    baixo = msg.lower()
+    for chave, texto in ERROS_CLIENTE.items():
+        if chave in baixo:
+            return texto
+    return f"O cliente recusou: {msg}"
+
+
+def nome_jogador(puuid=None, summoner_id=None):
+    """Riot ID (sem a tag) de um jogador; o cliente atual não manda mais o nome em lobby/convites."""
+    chave = puuid or summoner_id
+    if not chave:
+        return ""
+    with _trava_cache:
+        if chave in _cache["nomes"]:
+            return _cache["nomes"][chave]
+    if puuid:
+        dados = lcu.get(f"/lol-summoner/v2/summoners/puuid/{quote(puuid, safe='')}")
+    else:
+        dados = lcu.get(f"/lol-summoner/v1/summoners/{int(summoner_id)}")
+    nome = (dados or {}).get("gameName") or ""
+    if nome:
+        with _trava_cache:
+            _cache["nomes"][chave] = nome
+    return nome
+
+
 def nomes_filas():
     with _trava_cache:
         if _cache["filas"]:
@@ -91,13 +132,14 @@ def resumo_selecao():
                     and a.get("isInProgress") and a.get("type") in ("pick", "ban")):
                 minha_acao = {"id": a["id"], "tipo": a["type"], "campeao": a.get("championId") or 0}
 
-    def time_(lista):
+    def time_(lista, aliado):
         return [{
             "cell": m.get("cellId"),
             "campeao": m.get("championId") or 0,
             "intencao": m.get("championPickIntent") or 0,
             "posicao": (m.get("assignedPosition") or "").upper(),
-            "nome": m.get("gameName") or "",
+            # inimigo: só o que o cliente mostra (na ranqueada os nomes ficam ocultos)
+            "nome": m.get("gameName") or (nome_jogador(m.get("puuid"), m.get("summonerId")) if aliado else ""),
             "eu": m.get("cellId") == eu,
         } for m in lista]
 
@@ -110,8 +152,8 @@ def resumo_selecao():
         "fase": timer.get("phase"),
         "restante_ms": timer.get("adjustedTimeLeftInPhase", 0),
         "minha_acao": minha_acao,
-        "meu_time": time_(s.get("myTeam", [])),
-        "time_inimigo": time_(s.get("theirTeam", [])),
+        "meu_time": time_(s.get("myTeam", []), True),
+        "time_inimigo": time_(s.get("theirTeam", []), False),
         "bans": bans,
         "feiticos": [meu.get("spell1Id") or 0, meu.get("spell2Id") or 0],
         "skin": meu.get("selectedSkinId") or 0,
@@ -164,7 +206,8 @@ def mensagens_chat():
     por_summoner = {}
     for m in s.get("myTeam", []):
         if m.get("summonerId"):
-            por_summoner[m["summonerId"]] = m.get("gameName") or nomes.get(m.get("championId"), "") or "Aliado"
+            por_summoner[m["summonerId"]] = (m.get("gameName") or nome_jogador(m.get("puuid"), m["summonerId"])
+                                             or nomes.get(m.get("championId"), "") or "Aliado")
     saida = []
     for m in msgs[-40:]:
         sistema = (m.get("type") or "").lower() not in ("chat", "groupchat")
@@ -242,7 +285,8 @@ def membros_sala(lobby, eu_id):
     for m in lobby.get("members") or []:
         membros.append({
             "id": m.get("summonerId"),
-            "nome": m.get("gameName") or m.get("summonerName") or "Jogador",
+            "nome": (m.get("gameName") or m.get("summonerName")
+                     or nome_jogador(m.get("puuid"), m.get("summonerId")) or "Jogador"),
             "icone": m.get("summonerIconId") or 0,
             "lider": bool(m.get("isLeader")),
             "eu": m.get("summonerId") == eu_id,
@@ -261,7 +305,7 @@ def convites_recebidos():
         fila = (c.get("gameConfig") or {}).get("queueId")
         if fila not in nomes and fila is not None:
             nomes.update(nomes_filas())
-        saida.append({"id": c.get("invitationId"), "de": c.get("fromSummonerName") or "Alguém",
+        saida.append({"id": c.get("invitationId"), "de": c.get("fromSummonerName") or nome_jogador(summoner_id=c.get("fromSummonerId")) or "Alguém",
                       "fila": nomes.get(fila, "")})
     return saida
 
@@ -296,7 +340,7 @@ def estado():
             "membros": membros_sala(lobby, conta.get("summonerId")),
             "max": (lobby.get("gameConfig") or {}).get("maxLobbySize", 5),
             "pode_convidar": bool(local.get("allowedInviteOthers", True)),
-            "convidados": [{"nome": i.get("toSummonerName") or "", "estado": i.get("state") or ""}
+            "convidados": [{"nome": i.get("toSummonerName") or nome_jogador(summoner_id=i.get("toSummonerId")), "estado": i.get("state") or ""}
                            for i in lobby.get("invitations") or []
                            if i.get("state") in ("Pending", "Requested")],
         }
@@ -552,7 +596,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(503, {"erro": "Cliente do LoL fechado."})
             if st >= 300:
                 msg = (d or {}).get("message") if isinstance(d, dict) else None
-                return self._json(502, {"erro": msg or f"O cliente respondeu {st}."})
+                return self._json(502, {"erro": traduz_erro(msg) or f"O cliente respondeu {st}."})
             return self._json(200, {"ok": True})
 
         if rota == "/api/fila/criar":

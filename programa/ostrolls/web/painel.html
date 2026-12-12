@@ -38,6 +38,23 @@ h1 { margin: 0; font: 600 22px "Segoe UI Semibold", "Segoe UI", sans-serif; }
 #pag-controle iframe { width: 100%; height: 100%; border: 0; background: var(--bg); }
 #aviso { position: fixed; left: 16px; right: 16px; bottom: 16px; background: var(--painel2); border: 1px solid var(--destaque); padding: 10px 12px; border-radius: 10px; display: none; text-align: center; }
 #aviso.on { display: block; }
+/* atualização: aviso dentro da janela, por cima das duas abas */
+#atualizacao { position: fixed; inset: 0; background: rgba(5, 8, 15, .78); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+#atualizacao.on { display: flex; }
+#atualizacao .caixa { width: 100%; max-height: 100%; display: flex; flex-direction: column; background: var(--painel); border: 1px solid var(--destaque); border-radius: 14px; padding: 18px 18px 16px; }
+#atualizacao h2 { margin: 0 0 4px; font: 600 18px "Segoe UI Semibold", "Segoe UI", sans-serif; }
+#at-versoes { color: var(--suave); font-size: 13px; }
+#at-notas { margin: 12px 0 0; padding: 10px 12px; background: var(--bg); border-radius: 10px; font-size: 13px; white-space: pre-wrap; overflow-y: auto; min-height: 0; scrollbar-width: thin; user-select: text; }
+#at-notas:empty { display: none; }
+#at-pergunta { margin: 12px 0 0; }
+#at-erro { margin: 12px 0 0; color: var(--perigo); }
+#at-erro:empty { display: none; }
+.barra { height: 8px; margin: 14px 0 4px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.barra div { height: 100%; width: 0; background: var(--destaque); transition: width .2s; }
+#at-progresso-txt { font-size: 13px; color: var(--suave); text-align: center; }
+#atualizacao .botoes { margin-top: 14px; }
+#atualizacao .botoes button { flex: 1; }
+#atualizacao .botoes button.prim { background: var(--destaque); color: var(--destaque-txt); border-color: var(--destaque); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -73,6 +90,26 @@ h1 { margin: 0; font: 600 22px "Segoe UI Semibold", "Segoe UI", sans-serif; }
 
 <div id="aviso"></div>
 
+<div id="atualizacao">
+  <div class="caixa">
+    <h2>Atualização disponível</h2>
+    <div id="at-versoes"></div>
+    <div id="at-notas"></div>
+    <div id="at-escolha">
+      <div id="at-pergunta">O programa fecha e abre de novo sozinho, em poucos segundos.</div>
+      <div id="at-erro"></div>
+      <div class="botoes">
+        <button class="prim" id="at-sim">Atualizar agora</button>
+        <button id="at-depois">Depois</button>
+      </div>
+    </div>
+    <div id="at-baixando" hidden>
+      <div class="barra"><div id="at-barra"></div></div>
+      <div id="at-progresso-txt"></div>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 let api = null, abaAtual = null, linkControle = "";
@@ -107,12 +144,31 @@ async function atualizar() {
   if (livre("op-riot")) $("op-riot").checked = e.fechar_riot;
   if (livre("op-abrir")) $("op-abrir").checked = e.abrir_lol;
   if (livre("op-fechar")) $("op-fechar").checked = e.fechar_com_lol;
+  desenharAtualizacao(e.atualizacao);
   if (linkControle !== e.link_local) {
     linkControle = e.link_local;
     if (abaAtual === "controle") { $("controle").dataset.src = linkControle; $("controle").src = linkControle; }
   }
   return e;
 }
+
+function desenharAtualizacao(a) {
+  $("atualizacao").classList.toggle("on", !!a);
+  if (!a) return;
+  $("at-versoes").textContent = `Versão ${a.versao} (você tem a ${a.atual}).`;
+  if ($("at-notas").textContent !== a.notas) $("at-notas").textContent = a.notas || "";
+  const baixando = a.progresso !== null && a.progresso !== undefined;
+  $("at-escolha").hidden = baixando;
+  $("at-baixando").hidden = !baixando;
+  $("at-erro").textContent = a.erro ? "Não deu para atualizar agora: " + a.erro : "";
+  $("at-sim").textContent = a.erro ? "Tentar de novo" : "Atualizar agora";
+  if (baixando) {
+    $("at-barra").style.width = a.progresso + "%";
+    $("at-progresso-txt").textContent = a.progresso >= 100 ? "Instalando…" : `Baixando… ${a.progresso}%`;
+  }
+}
+$("at-sim").onclick = () => { $("at-sim").disabled = true; api.atualizar_agora(); setTimeout(() => { $("at-sim").disabled = false; }, 1500); };
+$("at-depois").onclick = async () => { await api.atualizar_depois(); $("atualizacao").classList.remove("on"); };
 
 const mexido = {};
 document.querySelectorAll(".opcoes input").forEach(c => c.addEventListener("change", () => { mexido[c.id] = Date.now(); }));

@@ -63,10 +63,11 @@ select { font: inherit; background: var(--painel2); color: var(--texto); border:
 #partida .grande { font-size: 44px; margin: 6px 0 16px; }
 #partida button.bt { padding: 18px; font-size: 18px; }
 /* seleção */
-.times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.times { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.aliados, .inimigos { min-width: 0; }
 .jogador { display: flex; align-items: center; gap: 8px; padding: 5px; border-radius: 8px; min-width: 0; }
 .jogador.eu { background: var(--painel2); outline: 1px solid var(--destaque); }
-.jogador .nome { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jogador .nome { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icone { width: 38px; height: 38px; border-radius: 8px; background: var(--painel2); flex: none; object-fit: cover; }
 .icone.intencao { opacity: .45; }
 .aliados .icone { border: 2px solid var(--aliado); }
@@ -94,18 +95,25 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .membro img { width: 34px; height: 34px; border-radius: 50%; background: var(--painel2); flex: none; }
 .membro .meio { flex: 1; min-width: 0; }
 .membro .meio div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.membro .acoes { display: flex; gap: 6px; }
+.membro .acoes { display: flex; gap: 6px; flex: none; }
+.membro .pendente { width: 34px; height: 34px; border-radius: 50%; flex: none; border: 1px dashed var(--suave); color: var(--suave); display: grid; place-items: center; }
+.membro .pendente svg { width: 16px; height: 16px; }
 .membro .acoes button.bt, .convite button.bt, .amigo button.bt { width: auto; padding: 7px 10px; font-size: 13px; }
 .convite { display: flex; align-items: center; gap: 10px; }
 .convite + .convite { margin-top: 8px; }
 .convite .meio { flex: 1; min-width: 0; }
+.convite .meio > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.convite button.bt { flex: none; }
+@media (max-width: 360px) {
+  .membro .acoes button.bt, .convite button.bt { padding: 6px 7px; font-size: 12px; }
+}
 .amigo { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .amigo + .amigo { border-top: 1px solid var(--borda); }
 .amigo img { width: 34px; height: 34px; border-radius: 50%; flex: none; background: var(--painel2); }
 .amigo .meio { flex: 1; min-width: 0; }
 .amigo .meio div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: var(--suave); }
-.ponto.chat { background: var(--destaque); } .ponto.away { background: var(--aviso); } .ponto.dnd { background: var(--perigo); }
+.ponto.st-chat { background: var(--destaque); } .ponto.st-away { background: var(--aviso); } .ponto.st-dnd { background: var(--perigo); }
 /* posições na sala */
 #posicoes { display: block; margin-bottom: 10px; }
 .pos-atual { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -124,12 +132,12 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .cards button img { width: 100%; aspect-ratio: 1; border-radius: 10px; display: block; margin-bottom: 6px; }
 .cards button:active { border-color: var(--destaque); }
 /* extras da seleção */
-.trocas-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--borda); }
+.trocas-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--borda); }
 .trocas-item:first-child { border-top: 0; }
 .trocas-item.recebida { background: var(--painel2); border-radius: 10px; padding: 8px; border: 1px solid var(--aviso); }
 .trocas-item img { width: 36px; height: 36px; border-radius: 8px; flex: none; }
-.trocas-item .meio { flex: 1; min-width: 0; font-size: 14px; }
-.trocas-item .acoes { display: flex; gap: 6px; }
+.trocas-item .meio { flex: 1 1 150px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.trocas-item .acoes { display: flex; gap: 6px; flex: none; margin-left: auto; }
 .trocas-item .acoes button.bt { width: auto; padding: 8px 12px; font-size: 13px; }
 .icones { display: flex; flex-wrap: wrap; gap: 8px; }
 .icones button { background: none; border: 2px solid transparent; border-radius: 10px; padding: 0; width: 48px; height: 48px; }
@@ -153,6 +161,7 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .cromas button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--borda); padding: 0; }
 .cromas button.sel { border-color: var(--destaque); box-shadow: 0 0 0 2px var(--bg) inset; }
 .chat { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; font-size: 14px; }
+.chat .msg { overflow-wrap: anywhere; }
 .chat .msg b { color: var(--aliado); }
 .chat .msg.eu b { color: var(--destaque); }
 .chat .msg.sistema { color: var(--suave); font-style: italic; font-size: 12px; }
@@ -228,6 +237,10 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
     <div id="sem-selecao" class="vazio">Você não está na seleção de campeões.</div>
     <div id="com-selecao" hidden>
       <div class="vez espera" id="vez">Aguardando</div>
+      <div class="cartao" id="cards-c" hidden>
+        <h2>Escolha seu card</h2>
+        <div class="cards" id="cards"></div>
+      </div>
       <div class="cartao">
         <div class="linha"><h2 style="margin:0" id="fase-selecao">Seleção</h2><span class="grande" id="relogio" style="font-size:22px">0</span></div>
         <div class="times" style="margin-top:10px">
@@ -244,10 +257,6 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
         <h2>Banco do ARAM</h2>
         <div class="icones" id="banco"></div>
         <div class="linha" id="linha-rolar" style="margin-top:10px"><button class="bt" id="bt-rolar">Rolar de novo</button></div>
-      </div>
-      <div class="cartao" id="cards-c" hidden>
-        <h2>Escolha seu card</h2>
-        <div class="cards" id="cards"></div>
       </div>
       <div class="cartao" id="escolha" hidden>
         <input type="search" id="busca" placeholder="Buscar campeão" autocomplete="off">
@@ -336,7 +345,7 @@ async function carregarFilas() {
   if (!d) return;
   if (!d.grupos.length && !d.personalizadas.length) return;  // cliente ainda subindo: tenta de novo no próximo ciclo
   filasCliente = d;
-  const botao = f => `<button class="bt" data-fila="${f.id}">${esc(f.nome)}${f.temporaria ? '<span class="etiqueta">TEMPORÁRIA</span>' : ""}</button>`;
+  const botao = f => `<button class="bt" data-fila="${f.id}">${esc(f.nome).replace(/-/g, "‑")}${f.temporaria ? '<span class="etiqueta">TEMPORÁRIA</span>' : ""}</button>`;
   let html = d.grupos.map(g => `<div class="grupo-fila"><h3>${esc(g.grupo)}</h3><div class="grade">${g.filas.map(botao).join("")}</div></div>`).join("");
   if (d.personalizadas.length) {
     html += `<div class="grupo-fila"><h3>Personalizada</h3><div class="linha" style="margin:0">
@@ -367,7 +376,7 @@ function desenharAmigos() {
   $("amigos-lista").innerHTML = amigos === null ? '<div class="suave">carregando…</div>' : lista.map(a => `<div class="amigo">
       <img src="${asset(`/lol-game-data/assets/v1/profile-icons/${a.icone}.jpg`)}" alt="">
       <div class="meio"><div><b>${esc(a.nome)}</b><span class="suave">#${esc(a.tag)}</span></div>
-        <div class="suave"><span class="ponto ${esc(a.disponivel)}"></span>${esc(a.disponivel === "mobile" ? "No celular" : a.no_lol ? (STATUS_AMIGO[a.status] || "No LoL") : (a.produto || "Online"))}</div></div>
+        <div class="suave"><span class="ponto st-${esc(a.disponivel)}"></span>${esc(a.disponivel === "mobile" ? "No celular" : a.no_lol ? (STATUS_AMIGO[a.status] || "No LoL") : (a.produto || "Online"))}</div></div>
       <button class="bt" data-id="${a.id}"${a.pode ? "" : " disabled"}>Convidar</button></div>`).join("") || '<div class="suave">Nenhum amigo online.</div>';
 }
 $("amigos-lista").onclick = async e => {
@@ -389,7 +398,7 @@ function desenharMembros(l) {
         ${l.usa_posicoes && m.posicoes[0] ? `<div class="suave">${m.posicoes.filter(Boolean).map(p => POS_NOME[p] || p).join(" / ")}</div>` : ""}</div>
       ${souLider && !m.eu ? `<div class="acoes"><button class="bt" data-id="${m.id}" data-acao="promote">Líder</button><button class="bt ruim" data-id="${m.id}" data-acao="kick">Expulsar</button></div>` : ""}
     </div>`).join("");
-  const pendentes = (l.convidados || []).map(c => `<div class="membro"><img alt=""><div class="meio"><div>${esc(c.nome)}</div><div class="suave">Convite enviado…</div></div></div>`).join("");
+  const pendentes = (l.convidados || []).map(c => `<div class="membro"><span class="pendente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><div class="meio"><div>${esc(c.nome || "Amigo")}</div><div class="suave">Convite enviado…</div></div></div>`).join("");
   $("membros").innerHTML = membros + pendentes;
   $("membros-titulo").textContent = `Jogadores ${(l.membros || []).length}/${l.max || 5}`;
   $("bt-convidar").hidden = !l.pode_convidar || (l.membros || []).length >= (l.max || 5);
@@ -442,6 +451,11 @@ $("auto").onchange = () => { autoMexido = Date.now(); api("/api/auto-aceitar", {
 $("bt-aceitar").onclick = () => api("/api/partida/aceitar", {}).then(ciclo);
 $("bt-recusar").onclick = () => api("/api/partida/recusar", {}).then(ciclo);
 
+const OCUPADO = {
+  ChampSelect: "Você está na seleção de campeões.",
+  GameStart: "A partida está começando.", InProgress: "Você está em uma partida.", Reconnect: "Você está em uma partida.",
+  WaitingForStats: "A partida acabou. Esperando o resultado…", PreEndOfGame: "A partida acabou. Esperando o resultado…",
+};
 function desenharFila() {
   const l = est.lobby;
   $("sem-lobby").hidden = !!l;
@@ -454,6 +468,10 @@ function desenharFila() {
       // com o LoL fechado não há filas para listar; carrega assim que ele abrir
       filasCliente = null;
       $("filas").innerHTML = '<div class="suave">Abra o LoL no PC para criar uma sala.</div>';
+    } else if (OCUPADO[est.fase]) {
+      // seleção ou partida rolando: o cliente não deixa criar sala agora
+      filasCliente = null;
+      $("filas").innerHTML = `<div class="suave">${OCUPADO[est.fase]}</div>`;
     } else if (!filasCliente) {
       if (!$("filas").querySelector("[data-fila], #bt-personalizada")) $("filas").innerHTML = '<div class="suave">carregando…</div>';
       carregarFilas();
@@ -486,10 +504,18 @@ function desenharFila() {
   $("bt-buscar").className = "bt " + (l.buscando ? "ruim" : "prim");
   $("bt-buscar").disabled = !l.lider;
 }
+let avisouPartida = false;
 function desenharPartida() {
   const p = est.partida;
   const on = est.fase === "ReadyCheck" && p && p.estado === "InProgress";
   $("partida").classList.toggle("on", on);
+  // partida encontrada esperando o toque: chama atenção uma vez (com o aceitar automático ele mesmo responde)
+  const pendente = on && !(p.resposta && p.resposta !== "None") && !est.auto_aceitar;
+  if (pendente && !avisouPartida) {
+    if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 300]);
+    bipe();
+  }
+  avisouPartida = pendente;
   if (!on) return;
   $("partida-timer").textContent = Math.max(0, 12 - Math.floor(p.timer));
   const respondeu = p.resposta && p.resposta !== "None";
@@ -506,7 +532,7 @@ function jogadorHtml(j) {
   const id = j.campeao || j.intencao;
   const pos = POS_NOME[j.posicao] || "";
   return `<div class="jogador${j.eu ? " eu" : ""}"><img class="icone${!j.campeao && j.intencao ? " intencao" : ""}" src="${icone(id)}" alt="">
-    <div class="nome">${j.eu ? "Você" : (j.nome || pos || "—")}${pos && (j.eu || j.nome) ? `<div class="suave">${pos}</div>` : ""}</div></div>`;
+    <div class="nome">${j.eu ? "Você" : esc(j.nome || pos || "—")}${pos && (j.eu || j.nome) ? `<div class="suave">${pos}</div>` : ""}</div></div>`;
 }
 function desenharSelecao() {
   const s = est.selecao;
@@ -539,7 +565,7 @@ function desenharLista() {
   const permitidos = new Set((tipoLista === "ban" ? campeoes.baniveis : campeoes.escolhiveis) || campeoes.todos.filter(c => c.id < 1000).map(c => c.id));
   const termo = $("busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const lista = campeoes.todos.filter(c => permitidos.has(c.id) && c.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(termo));
-  $("lista").innerHTML = lista.map(c => `<button class="campeao${c.id === escolhido ? " sel" : ""}" data-id="${c.id}"><img loading="lazy" src="${icone(c.id)}" alt=""><span>${c.nome}</span></button>`).join("")
+  $("lista").innerHTML = lista.map(c => `<button class="campeao${c.id === escolhido ? " sel" : ""}" data-id="${c.id}"><img loading="lazy" src="${icone(c.id)}" alt=""><span>${esc(c.nome)}</span></button>`).join("")
     || `<div class="vazio">Nenhum campeão.</div>`;
 }
 $("busca").oninput = desenharLista;
