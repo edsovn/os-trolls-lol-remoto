@@ -624,7 +624,7 @@ $("confirmar").onclick = async () => {
 // Extras da seleção: trocas, ARAM, skin, feitiços, runas, chat
 const asset = p => p ? "/img/asset?p=" + encodeURIComponent(p) : "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 let extras = null, buscandoExtras = false, ultimaExtras = 0, campeaoExtras = null, slotAberto = null;
-let chatIds = "", buscandoChat = false, ultimoChat = 0;
+let chatIds = null, buscandoChat = false, ultimoChat = 0;
 const NOME_TROCA = { campeao: "trocar de campeão", ordem: "trocar a ordem de escolha", posicao: "trocar de posição" };
 
 async function cicloExtras(forcar) {
@@ -753,7 +753,8 @@ function desenharExtrasLeves() {
 }
 
 async function cicloChat() {
-  if (est.fase !== "ChampSelect") { $("chat-c").hidden = true; chatIds = ""; return; }
+  // fora da seleção limpa a caixa: a próxima seleção começa sem as mensagens da anterior
+  if (est.fase !== "ChampSelect") { $("chat-c").hidden = true; if (chatIds !== null) { chatIds = null; $("chat").innerHTML = ""; } return; }
   if (buscandoChat || Date.now() - ultimoChat < 2000) return;
   buscandoChat = true;
   const d = await fetch("/api/chat").then(r => r.ok ? r.json() : null).catch(() => null);
