@@ -20,7 +20,7 @@ from http.server import ThreadingHTTPServer
 
 from .config import ARQ_LOG, CONFIG, NOME, PASTA_DADOS
 from .lcu import abrir_lol, lcu
-from . import atualizacao, instalacao, servidor
+from . import atualizacao, inicializacao, instalacao, servidor
 
 ERRO_JA_EXISTE = 183
 
@@ -182,6 +182,7 @@ def main():
     if args.atualizado:
         instalacao.atualizar_registro()
     atualizacao.limpar_antigo()
+    inicializacao.corrigir()
 
     try:
         srv, porta = abrir_servidor()

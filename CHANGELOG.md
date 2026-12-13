@@ -1,5 +1,11 @@
 # Novidades
 
+## v1.0.7
+
+- As opções da tela "Conectar celular" não voltam mais sozinhas ao padrão: se o arquivo de configuração estiver preso por outro programa (antivírus, backup) ou estragado (PC desligou no meio da gravação), o programa espera, usa uma cópia de segurança e nunca grava o padrão por cima.
+- "Iniciar com o Windows" mostra o que vale de fato: se foi desligado nas configurações do Windows, aparece desmarcado; marcar de novo pelo programa religa.
+- "Iniciar com o Windows" se corrige sozinho se o programa mudou de lugar.
+
 ## v1.0.6
 
 - O chat da seleção começa vazio a cada partida (antes podia mostrar as mensagens da seleção anterior até chegar a primeira mensagem nova).
