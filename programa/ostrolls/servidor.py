@@ -141,6 +141,13 @@ def resumo_selecao():
             if (a.get("actorCellId") == eu and not a.get("completed")
                     and a.get("isInProgress") and a.get("type") in ("pick", "ban")):
                 minha_acao = {"id": a["id"], "tipo": a["type"], "campeao": a.get("championId") or 0}
+    timer = s.get("timer") or {}
+    if timer.get("phase") == "PLANNING":
+        # no planejamento o cliente já marca o ban "em andamento", mas ainda não dá para banir:
+        # é a hora de declarar o campeão, que é a escolha (sem confirmar) na ação de pick
+        pick = next((a for g in s.get("actions", []) for a in g
+                     if a.get("actorCellId") == eu and a.get("type") == "pick" and not a.get("completed")), None)
+        minha_acao = {"id": pick["id"], "tipo": "intencao", "campeao": pick.get("championId") or 0} if pick else None
 
     def time_(lista, aliado):
         return [{
@@ -153,7 +160,6 @@ def resumo_selecao():
             "eu": m.get("cellId") == eu,
         } for m in lista]
 
-    timer = s.get("timer") or {}
     meu = next((m for m in s.get("myTeam", []) if m.get("cellId") == eu), {})
     bench = s.get("benchChampions")
     if bench is None:
@@ -228,7 +234,7 @@ def mensagens_chat():
         nome = "Você" if mine else (m.get("fromGameName") or por_summoner.get(m.get("fromSummonerId")) or "Aliado")
         saida.append({"id": m.get("id"), "texto": m.get("body", ""), "eu": mine, "sistema": sistema,
                       "nome": "" if sistema else nome})
-    return {"ativo": True, "mensagens": saida}
+    return {"ativo": True, "conversa": cid, "mensagens": saida}
 
 
 def extras_selecao():
@@ -389,6 +395,8 @@ def acao_selecao(campeao, confirmar):
     if not sel or not sel["minha_acao"]:
         return 409, {"erro": "Não é sua vez de escolher ou banir."}
     acao = sel["minha_acao"]["id"]
+    if sel["minha_acao"]["tipo"] == "intencao":
+        confirmar = False  # no planejamento só se declara; travar agora pularia a vez do ban
     st, d = lcu.req("PATCH", f"/lol-champ-select/v1/session/actions/{acao}", {"championId": campeao})
     if st >= 300 or st == 0:
         return 502, {"erro": "O cliente recusou o campeão.", "detalhe": d}

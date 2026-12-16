@@ -76,8 +76,20 @@ def abrir_lol():
     caminho = riot_client()
     if not caminho:
         return False
-    subprocess.Popen([caminho, "--launch-product=league_of_legends", "--launch-patchline=live"],
-                     cwd=os.path.dirname(caminho), creationflags=subprocess.DETACHED_PROCESS)
+    # o .exe empacotado aponta as DLLs para a pasta temporária dele, e o processo aberto herda isso:
+    # o Riot Client carregava o VCRUNTIME de lá e, como fica aberto, travava a limpeza da pasta
+    # (mensagem "Failed to remove temporary directory" ao fechar o programa)
+    import ctypes
+    import sys
+    pasta_dlls = getattr(sys, "_MEIPASS", None)
+    if pasta_dlls:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    try:
+        subprocess.Popen([caminho, "--launch-product=league_of_legends", "--launch-patchline=live"],
+                         cwd=os.path.dirname(caminho), creationflags=subprocess.DETACHED_PROCESS)
+    finally:
+        if pasta_dlls:
+            ctypes.windll.kernel32.SetDllDirectoryW(pasta_dlls)
     return True
 
 

@@ -558,8 +558,9 @@ function desenharSelecao() {
   $("time-inimigo").innerHTML = s.time_inimigo.map(jogadorHtml).join("");
   $("bans").innerHTML = [...s.bans.aliados, ...s.bans.inimigos].map(id => `<img src="${icone(id)}" alt="">`).join("");
   const a = s.minha_acao;
-  $("vez-barra").className = "vez " + (a ? a.tipo : "espera");
-  $("vez").textContent = a ? (a.tipo === "ban" ? "Sua vez de BANIR" : "Sua vez de ESCOLHER") : "Aguardando sua vez";
+  $("vez-barra").className = "vez " + (a && a.tipo !== "intencao" ? a.tipo : "espera");
+  $("vez").textContent = !a ? "Aguardando sua vez" : a.tipo === "ban" ? "Sua vez de BANIR"
+    : a.tipo === "intencao" ? "Declare o campeão que pretende jogar" : "Sua vez de ESCOLHER";
   $("escolha").hidden = !a;
   let cards = a && a.tipo === "pick" ? (s.cards || []) : [];
   // o cliente reordena a lista depois de cada escolha: mantém a ordem em que os cards apareceram
@@ -574,8 +575,9 @@ function desenharSelecao() {
     $("cards").innerHTML = cards.map(c => `<button data-id="${c}"${c === meuCampeao ? ' class="sel"' : ""}><img src="${icone(c)}" alt="">${esc(nomeCampeao(c))}</button>`).join("");
   }
   if (cards.length) $("escolha").hidden = true;  // com cards, a lista completa não vale
-  if (a && campeoes && tipoLista !== a.tipo) { tipoLista = a.tipo; escolhido = a.campeao || 0; desenharLista(); }
-  if (!a) tipoLista = null;
+  // a busca vale só para a vez atual: confirmar pelo PC ou o tempo acabar também a limpam
+  if (a && campeoes && tipoLista !== a.tipo) { tipoLista = a.tipo; escolhido = a.campeao || 0; $("busca").value = ""; desenharLista(); }
+  if (!a && tipoLista) { tipoLista = null; $("busca").value = ""; }
   atualizarConfirmar();
 }
 function desenharLista() {
@@ -605,7 +607,8 @@ $("lista").onclick = e => {
 };
 function atualizarConfirmar() {
   const a = est.selecao && est.selecao.minha_acao;
-  const on = !!(a && escolhido && $("aba-selecao").classList.contains("ativa"));
+  // declarar não se confirma: tocar no campeão já o declara para o time
+  const on = !!(a && a.tipo !== "intencao" && escolhido && $("aba-selecao").classList.contains("ativa"));
   $("confirmar").classList.toggle("on", on);
   if (!on) return;
   const nome = (campeoes && campeoes.todos.find(c => c.id === escolhido) || {}).nome || "";
@@ -624,7 +627,7 @@ $("confirmar").onclick = async () => {
 // Extras da seleção: trocas, ARAM, skin, feitiços, runas, chat
 const asset = p => p ? "/img/asset?p=" + encodeURIComponent(p) : "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 let extras = null, buscandoExtras = false, ultimaExtras = 0, campeaoExtras = null, slotAberto = null;
-let chatIds = null, buscandoChat = false, ultimoChat = 0;
+let chatIds = null, chatConversa = null, buscandoChat = false, ultimoChat = 0;
 const NOME_TROCA = { campeao: "trocar de campeão", ordem: "trocar a ordem de escolha", posicao: "trocar de posição" };
 
 async function cicloExtras(forcar) {
@@ -754,12 +757,14 @@ function desenharExtrasLeves() {
 
 async function cicloChat() {
   // fora da seleção limpa a caixa: a próxima seleção começa sem as mensagens da anterior
-  if (est.fase !== "ChampSelect") { $("chat-c").hidden = true; if (chatIds !== null) { chatIds = null; $("chat").innerHTML = ""; } return; }
+  if (est.fase !== "ChampSelect") { $("chat-c").hidden = true; if (chatIds !== null || chatConversa) limparChat(); return; }
   if (buscandoChat || Date.now() - ultimoChat < 2000) return;
   buscandoChat = true;
   const d = await fetch("/api/chat").then(r => r.ok ? r.json() : null).catch(() => null);
   buscandoChat = false; ultimoChat = Date.now();
   if (!d) return;
+  // cada seleção tem a própria conversa: se trocou (ex.: dodge e nova seleção logo em seguida), nada da anterior fica
+  if ((d.conversa || null) !== chatConversa) { limparChat(); chatConversa = d.conversa || null; }
   $("chat-c").hidden = !d.ativo;
   const ids = d.mensagens.map(m => m.id).join(",");
   if (ids === chatIds) return;
@@ -770,6 +775,7 @@ async function cicloChat() {
     : `<div class="msg${m.eu ? " eu" : ""}"><b>${esc(m.nome)}:</b> ${esc(m.texto)}</div>`).join("") || '<div class="suave">Sem mensagens.</div>';
   if (noFim) box.scrollTop = box.scrollHeight;
 }
+function limparChat() { chatIds = null; chatConversa = null; $("chat").innerHTML = ""; $("chat-texto").value = ""; }
 $("chat-form").onsubmit = async e => {
   e.preventDefault();
   const texto = $("chat-texto").value.trim(); if (!texto) return;

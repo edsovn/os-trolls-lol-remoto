@@ -1,5 +1,13 @@
 # Novidades
 
+## v1.0.8
+
+- Trocar de conta não fecha mais o programa: com "fechar junto com o LoL" ligado, ele espera enquanto a tela de login do Riot Client estiver aberta.
+- Corrigida a mensagem de erro ao fechar o programa ("Failed to remove temporary directory"), que aparecia quando o Riot Client tinha sido aberto por ele.
+- Seleção: na fase de declarar campeões não aparece mais "Sua vez de BANIR"; tocar no campeão já o declara para o time, e o ban fica para quando os bans começarem.
+- Seleção: a busca de campeão é limpa a cada vez, também quando a escolha foi feita pelo PC ou o tempo acabou.
+- Seleção: o chat e o texto não enviado não passam de uma partida para a outra, nem quando a seleção recomeça logo após alguém sair.
+
 ## v1.0.7
 
 - As opções da tela "Conectar celular" não voltam mais sozinhas ao padrão: se o arquivo de configuração estiver preso por outro programa (antivírus, backup) ou estragado (PC desligou no meio da gravação), o programa espera, usa uma cópia de segurança e nunca grava o padrão por cima.

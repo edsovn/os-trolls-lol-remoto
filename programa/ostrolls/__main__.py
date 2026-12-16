@@ -122,9 +122,17 @@ def fechar_janela_riot():
                        creationflags=subprocess.CREATE_NO_WINDOW)
 
 
+def riot_client_na_tela():
+    """A janela do Riot Client aberta com o LoL fechado = login ou troca de conta: o LoL vai voltar."""
+    saida = subprocess.run(["tasklist", "/NH", "/FO", "CSV"], capture_output=True, text=True, errors="replace",
+                           creationflags=subprocess.CREATE_NO_WINDOW).stdout.lower()
+    return any(f'"{nome.lower()}"' in saida for nome in JANELAS_RIOT)
+
+
 def vigiar_lol(interface, fechar_com_lol):
     """Acompanha o cliente do LoL: fecha a janela do Riot Client quando ele abre e, com --fechar-com-lol,
-    encerra o programa 20 s depois que ele fecha (o cliente some por instantes ao se atualizar)."""
+    encerra o programa 20 s depois que ele fecha (o cliente some por instantes ao se atualizar).
+    Trocar de conta fecha o LoL e mostra o login do Riot Client: enquanto ele estiver na tela, espera."""
     visto = False
     aberto_antes = False
     sem_cliente = 0
@@ -138,7 +146,7 @@ def vigiar_lol(interface, fechar_com_lol):
         if aberto:
             visto, sem_cliente = True, 0
         elif visto and (fechar_com_lol or CONFIG.get("fechar_com_lol")):
-            sem_cliente += 5
+            sem_cliente = 0 if riot_client_na_tela() else sem_cliente + 5
             if sem_cliente >= 20:
                 interface.na_janela(interface.sair)
                 return
