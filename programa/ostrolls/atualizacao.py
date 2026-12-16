@@ -45,8 +45,42 @@ def _baixar(url, destino=None, ao_progredir=None):
                     ao_progredir(feito / total)
 
 
+def _pela_pagina():
+    """Sem a API (ela limita a 60 consultas por hora por internet): a página /releases/latest redireciona
+    para a da versão, e os arquivos e o CHANGELOG têm endereço fixo pela tag."""
+    r = urllib.request.Request(f"https://github.com/{REPOSITORIO}/releases/latest",
+                               headers={"User-Agent": f"OsTrolls-LoLRemoto/{VERSAO}"})
+    with urllib.request.urlopen(r, timeout=10) as resp:
+        m = re.search(r"/releases/tag/([^/?#]+)$", resp.geturl())
+    if not m:
+        raise ValueError("sem versão publicada")
+    tag = m.group(1)
+    if _versao(tag) <= _versao(VERSAO):
+        return {"tag_name": tag}
+    base = f"https://github.com/{REPOSITORIO}/releases/download/{tag}/"
+    try:
+        _baixar(base + ARQUIVO + ".sha256")
+    except Exception:
+        return {"tag_name": tag}  # versão publicada pela metade: sem arquivos ainda
+    notas = ""
+    try:
+        texto = _baixar(f"https://raw.githubusercontent.com/{REPOSITORIO}/{tag}/CHANGELOG.md").decode("utf-8")
+        s = re.search(rf"(?ms)^## {re.escape(tag)}\s*\n(.*?)(?=^## |\Z)", texto.replace("\r\n", "\n"))
+        notas = s.group(1) if s else ""
+    except Exception:
+        pass
+    return {"tag_name": tag, "body": notas, "assets": [
+        {"name": ARQUIVO, "browser_download_url": base + ARQUIVO},
+        {"name": ARQUIVO + ".sha256", "browser_download_url": base + ARQUIVO + ".sha256"}]}
+
+
+# a última verificação não conseguiu falar com o GitHub: a próxima vem antes das 6 horas
+falhou = False
+
+
 def verificar():
     """Retorna dados da versão nova ou None (sem novidade, sem internet ou rodando pelo código-fonte)."""
+    global falhou
     if not getattr(sys, "frozen", False):
         return None
     try:
@@ -56,7 +90,12 @@ def verificar():
         with urllib.request.urlopen(r, timeout=10) as resp:
             dados = json.loads(resp.read())
     except Exception:
-        return None
+        try:
+            dados = _pela_pagina()
+        except Exception:
+            falhou = True
+            return None
+    falhou = False
     if _versao(dados.get("tag_name")) <= _versao(VERSAO):
         return None
     arquivos = {a.get("name"): a.get("browser_download_url") for a in dados.get("assets") or []}

@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.0.9
+
+- O aviso de atualização não falha mais quando o GitHub limita as consultas da sua internet: o programa usa outro caminho e, se mesmo assim não conseguir, tenta de novo em 30 minutos (antes esperava 6 horas).
+
 ## v1.0.8
 
 - Trocar de conta não fecha mais o programa: com "fechar junto com o LoL" ligado, ele espera enquanto a tela de login do Riot Client estiver aberta.

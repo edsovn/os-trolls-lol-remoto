@@ -229,7 +229,7 @@ class Interface:
             info = atualizacao.verificar()
             if info and not self.atualizando:
                 self._oferecer_atualizacao(info)
-            time.sleep(atualizacao.INTERVALO)
+            time.sleep(30 * 60 if atualizacao.falhou else atualizacao.INTERVALO)
 
     def _oferecer_atualizacao(self, info):
         """Mostra o aviso dentro da janela do programa (o painel lê `oferta` em api.estado)."""
