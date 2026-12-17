@@ -1,5 +1,15 @@
 # Novidades
 
+## v1.1.0
+
+- Nova aba **Amigos**:
+  - Lista de amigos separada pelos seus grupos (como no cliente), com o que cada um está fazendo: no cliente, em grupo, na fila, na seleção ou em partida, com o modo, o campeão e o tempo de jogo.
+  - **Entrar** no grupo de um amigo quando o grupo dele estiver aberto.
+  - **Convidar** para a sua sala direto da lista.
+  - **Mensagens**: abra a conversa com qualquer amigo, leia e responda. As não lidas aparecem na lista e na aba.
+  - **Pedidos de amizade**: aceitar ou recusar.
+  - Amigos offline ficam recolhidos no fim da lista; a busca acha também os offline.
+
 ## v1.0.9
 
 - O aviso de atualização não falha mais quando o GitHub limita as consultas da sua internet: o programa usa outro caminho e, se mesmo assim não conseguir, tenta de novo em 30 minutos (antes esperava 6 horas).

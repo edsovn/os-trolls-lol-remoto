@@ -326,6 +326,71 @@ def convites_recebidos():
     return saida
 
 
+def social():
+    """Aba Amigos: amigos com o que estão fazendo, grupos, mensagens não lidas e pedidos de amizade."""
+    amigos_lcu = lcu.get("/lol-chat/v1/friends")
+    if amigos_lcu is None:
+        return None
+    nao_lidas = {c.get("id"): c.get("unreadMessageCount") or 0
+                 for c in lcu.get("/lol-chat/v1/conversations") or [] if (c.get("type") or "") == "chat"}
+    filas = nomes_filas()
+    amigos = []
+    for f in amigos_lcu:
+        lol = f.get("lol") or {}
+        disp = f.get("availability") or "offline"
+        grupo_sala = None
+        try:
+            pty = json.loads(lol.get("pty") or "null") or {}
+        except ValueError:
+            pty = {}
+        if pty.get("partyId"):
+            grupo_sala = {"id": pty["partyId"], "aberta": (lol.get("ptyType") or "") == "open",
+                          "membros": len(pty.get("summoners") or []) or 1}
+        no_lol = f.get("product") in ("league_of_legends", "teamfighttactics") and disp != "mobile"
+        amigos.append({
+            "pid": f.get("pid") or f.get("id"), "puuid": f.get("puuid") or "", "id": f.get("summonerId") or 0,
+            "nome": f.get("gameName") or f.get("name") or "", "tag": f.get("gameTag") or "",
+            "icone": f.get("icon") or 0, "disponivel": disp, "produto": f.get("productName") or "",
+            "no_lol": no_lol, "status": lol.get("gameStatus") or "",
+            "fila": filas.get(int(lol["queueId"])) if str(lol.get("queueId") or "").lstrip("-").isdigit()
+            and int(lol["queueId"]) > 0 else "",
+            "campeao": int(lol["championId"]) if str(lol.get("championId") or "").isdigit() else 0,
+            # início da partida (relógio da Riot, em ms) para mostrar há quanto tempo está jogando
+            "desde": int(lol["timeStamp"]) if lol.get("gameStatus") == "inGame" and str(lol.get("timeStamp") or "").isdigit() else 0,
+            "recado": f.get("statusMessage") or "",
+            "grupo": f.get("displayGroupId", f.get("groupId", 0)),
+            "sala": grupo_sala,
+            "nao_lidas": nao_lidas.get(f.get("pid") or f.get("id"), 0),
+            "pode_convidar": no_lol and bool(f.get("summonerId")),
+        })
+    grupos = [{"id": g.get("id"), "nome": "Geral" if (g.get("name") or "").startswith("**") else g.get("name") or "",
+               "ordem": g.get("priority") or 0} for g in lcu.get("/lol-chat/v1/friend-groups") or []]
+    grupos.sort(key=lambda g: -g["ordem"])
+    pedidos = [{"puuid": p.get("puuid"), "nome": p.get("gameName") or p.get("name") or "", "tag": p.get("tagLine") or "",
+                "icone": p.get("icon") if (p.get("icon") or -1) >= 0 else 29}
+               for p in lcu.get("/lol-chat/v2/friend-requests") or [] if p.get("direction") == "in" and p.get("puuid")]
+    lobby = lcu.get("/lol-lobby/v2/lobby") or {}
+    return {"amigos": amigos, "grupos": grupos, "pedidos": pedidos,
+            "na_sala": bool(lobby) and bool((lobby.get("localMember") or {}).get("allowedInviteOthers", True)),
+            "agora": int(time.time() * 1000)}
+
+
+def conversa_amigo(pid):
+    """Últimas mensagens da conversa particular com um amigo (e marca como lidas)."""
+    cid = quote(pid, safe="")
+    msgs = lcu.get(f"/lol-chat/v1/conversations/{cid}/messages") or []
+    me = lcu.get("/lol-chat/v1/me") or {}
+    if (lcu.get(f"/lol-chat/v1/conversations/{cid}") or {}).get("unreadMessageCount"):
+        lcu.req("PUT", f"/lol-chat/v1/conversations/{cid}", {"id": pid, "unreadMessageCount": 0})
+    saida = []
+    for m in msgs[-60:]:
+        if (m.get("type") or "").lower() != "chat":
+            continue
+        eu = m.get("fromPid") == me.get("pid") or (bool(me.get("id")) and m.get("fromId") == me.get("id"))
+        saida.append({"id": m.get("id"), "texto": m.get("body", ""), "eu": eu, "hora": m.get("timestamp") or ""})
+    return {"mensagens": saida}
+
+
 def estado():
     fase = lcu.get("/lol-gameflow/v1/gameflow-phase")
     if fase is None:
@@ -527,6 +592,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, estado())
         if url.path == "/api/filas":
             return self._json(200, filas_disponiveis())
+        if url.path == "/api/social":
+            dados = social()
+            return self._json(200 if dados else 503, dados or {"erro": "Cliente do LoL fechado."})
+        if url.path == "/api/conversa":
+            pid = parse_qs(url.query).get("id", [""])[0]
+            if not pid.endswith(".pvp.net"):
+                return self._json(400, {"erro": "Amigo inválido."})
+            return self._json(200, conversa_amigo(pid))
         if url.path == "/api/amigos":
             amigos = []
             for f in lcu.get("/lol-chat/v1/friends") or []:
@@ -635,6 +708,29 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return self._json(400, {"erro": "Amigo inválido."})
             return repassa("POST", "/lol-lobby/v2/lobby/invitations", [{"toSummonerId": alvo}])
+        if rota == "/api/amigo/entrar":
+            sala = str(c.get("sala") or "")
+            if not sala:
+                return self._json(400, {"erro": "Grupo inválido."})
+            return repassa("POST", f"/lol-lobby/v2/party/{quote(sala, safe='')}/join")
+        if rota == "/api/amigo/pedido":
+            puuid, acao = str(c.get("puuid") or ""), c.get("acao")
+            if not puuid or acao not in ("aceitar", "recusar"):
+                return self._json(400, {"erro": "Pedido inválido."})
+            caminho = f"/lol-chat/v2/friend-requests/{quote(puuid, safe='')}"
+            if acao == "recusar":
+                return repassa("DELETE", caminho)
+            return repassa("PUT", caminho, {"direction": "both"})
+        if rota == "/api/conversa":
+            pid, texto = str(c.get("id") or ""), str(c.get("texto", "")).strip()[:500]
+            if not pid.endswith(".pvp.net") or not texto:
+                return self._json(400, {"erro": "Mensagem inválida."})
+            cid = quote(pid, safe="")
+            corpo = {"body": texto, "type": "chat"}
+            if lcu.get(f"/lol-chat/v1/conversations/{cid}") is None:
+                # ainda não existe conversa aberta com esse amigo: abre antes de mandar
+                lcu.req("POST", "/lol-chat/v1/conversations", {"id": pid, "type": "chat"})
+            return repassa("POST", f"/lol-chat/v1/conversations/{cid}/messages", corpo)
         if rota == "/api/membro":
             acao = c.get("acao")
             try:

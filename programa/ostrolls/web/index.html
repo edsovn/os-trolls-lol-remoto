@@ -172,6 +172,31 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 #chat-form { display: flex; gap: 8px; }
 #chat-form input { flex: 1; min-width: 0; font: inherit; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
 #chat-form button.bt { width: auto; }
+/* amigos */
+nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 99px; background: var(--perigo); color: #fff; font-size: 11px; line-height: 18px; }
+.grupo-amigos + .grupo-amigos { margin-top: 14px; }
+.grupo-amigos > h3 { margin: 0 0 4px; font-size: 12px; color: var(--suave); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.amigo .acoes { display: flex; gap: 6px; flex: none; }
+#aba-amigos .amigo .meio div.suave { white-space: normal; }
+#pedidos .amigo { flex-wrap: wrap; }  /* tela estreita: os botões descem e o nome aparece inteiro */
+#pedidos .amigo .meio { flex: 1 1 140px; }
+#pedidos .amigo .acoes { margin-left: auto; }  /* status completo (fila e tempo de jogo) em até 2 linhas */
+.amigo .rel { position: relative; flex: none; }
+.amigo .rel .camp { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--painel); }
+.amigo.off { opacity: .55; }
+.amigo .nl { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--perigo); color: #fff; font-size: 11px; line-height: 18px; text-align: center; margin-left: 6px; }
+.recolher { background: none; border: 0; color: var(--suave); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 0; width: 100%; text-align: left; }
+#conversa { position: fixed; inset: 0; z-index: 15; background: var(--bg); display: none; flex-direction: column; }
+#conversa.on { display: flex; }
+#conversa .topo { padding: 12px 16px; border-bottom: 1px solid var(--borda); }
+#conversa .topo button.bt { width: auto; padding: 7px 12px; }
+#conversa-msgs { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.bolha { max-width: 80%; padding: 8px 11px; border-radius: 14px; background: var(--painel2); overflow-wrap: anywhere; align-self: flex-start; }
+.bolha.eu { align-self: flex-end; background: var(--destaque); color: var(--destaque-txt); }
+.bolha small { display: block; font-size: 10px; opacity: .7; margin-top: 2px; }
+#conversa-form { display: flex; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--borda); }
+#conversa-form input { flex: 1; min-width: 0; font: inherit; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
+#conversa-form button.bt { width: auto; }
 #aviso { position: fixed; left: 16px; right: 16px; bottom: 84px; z-index: 30; background: var(--perigo); color: #fff; padding: 12px; border-radius: 10px; display: none; }
 #aviso.on { display: block; }
 </style>
@@ -185,6 +210,7 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
   <nav>
     <button data-aba="fila" class="ativa">Fila</button>
     <button data-aba="selecao">Seleção</button>
+    <button data-aba="amigos">Amigos<span class="badge" id="badge-amigos" hidden></span></button>
   </nav>
 </header>
 
@@ -289,7 +315,26 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
   </section>
 
   
+  <section class="aba" id="aba-amigos">
+    <div class="cartao" id="pedidos-c" hidden>
+      <button class="recolher" id="pedidos-bt"></button>
+      <div id="pedidos" hidden></div>
+    </div>
+    <div class="cartao">
+      <input type="search" id="busca-social" placeholder="Buscar amigo" autocomplete="off">
+      <div id="social"><div class="suave">carregando…</div></div>
+    </div>
+  </section>
 </main>
+
+<div id="conversa">
+  <div class="topo">
+    <div class="conta" id="conversa-nome"></div>
+    <button class="bt" id="conversa-fechar">Fechar</button>
+  </div>
+  <div id="conversa-msgs"></div>
+  <form id="conversa-form" autocomplete="off"><input id="conversa-texto" placeholder="Mensagem" maxlength="500" enterkeyhint="send"><button class="bt prim">Enviar</button></form>
+</div>
 
 <button class="bt prim" id="confirmar">Confirmar</button>
 <div id="partida"><div class="cartao">
@@ -336,6 +381,7 @@ function abrirAba(nome) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("ativa", b.dataset.aba === nome));
   document.querySelectorAll(".aba").forEach(s => s.classList.toggle("ativa", s.id === "aba-" + nome));
   atualizarConfirmar();
+  if (nome === "amigos") cicloSocial(true);
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
 
@@ -824,6 +870,125 @@ async function avisarInicio(d) {
 }
 
 // Ciclo
+// Amigos: lista com o que cada um está fazendo, entrar no grupo, convidar, pedidos e mensagens
+let social = null, buscandoSocial = false, ultimoSocial = 0, offlineAberto = false, pedidosAbertos = false;
+let conversaPid = null, conversaIds = null, buscandoConversa = false, ultimaConversa = 0;
+const iconePerfil = id => asset(`/lol-game-data/assets/v1/profile-icons/${id}.jpg`);
+const STATUS_SOCIAL = { outOfGame: "No cliente", inQueue: "Na fila", championSelect: "Na seleção", inGame: "Em partida", spectating: "Assistindo" };
+function textoStatus(a) {
+  if (a.disponivel === "offline") return "Offline";
+  if (a.disponivel === "mobile") return "No celular";
+  if (!a.no_lol) return a.produto || "Online";
+  let t = STATUS_SOCIAL[a.status] || (a.status.startsWith("hosting") ? "Em uma sala" : "No LoL");
+  if (a.status === "outOfGame" && a.sala) t = `Em um grupo (${a.sala.membros}/5)`;
+  if (a.fila && a.status !== "outOfGame") t += " · " + a.fila;
+  if (a.desde && social) t += " · " + mmss(Math.max(0, (social.agora - a.desde) / 1000));
+  return t;
+}
+// ordem dentro do grupo: no LoL primeiro, depois celular/outros jogos; mensagens não lidas sobem
+const pesoAmigo = a => (a.nao_lidas ? 0 : 1) * 10 + (a.no_lol ? 0 : a.disponivel === "mobile" ? 2 : 1);
+function linhaAmigo(a) {
+  const minhaSala = est.lobby && a.sala && (est.lobby.membros || []).some(m => m.nome === a.nome);
+  const entrar = a.sala && a.sala.aberta && !minhaSala && a.status !== "inGame" && a.status !== "championSelect";
+  const convidar = social.na_sala && a.pode_convidar && !minhaSala;
+  return `<div class="amigo${a.disponivel === "offline" ? " off" : ""}">
+    <div class="rel"><img src="${iconePerfil(a.icone)}" alt="">${a.campeao ? `<img class="camp" src="${icone(a.campeao)}" alt="">` : ""}</div>
+    <div class="meio"><div><b>${esc(a.nome)}</b><span class="suave">#${esc(a.tag)}</span>${a.nao_lidas ? `<span class="nl">${a.nao_lidas}</span>` : ""}</div>
+      <div class="suave"><span class="ponto st-${esc(a.disponivel)}"></span>${esc(textoStatus(a))}</div></div>
+    <div class="acoes">${entrar ? `<button class="bt prim" data-entrar="${esc(a.sala.id)}">Entrar</button>` : ""}${convidar ? `<button class="bt" data-convidar="${a.id}">Convidar</button>` : ""}<button class="bt" data-msg="${esc(a.pid)}" title="Mensagem">💬</button></div></div>`;
+}
+function desenharSocial() {
+  if (!social) return;
+  const termo = ($("busca-social").value || "").toLowerCase();
+  const filtra = a => (a.nome + "#" + a.tag).toLowerCase().includes(termo);
+  const online = social.amigos.filter(a => a.disponivel !== "offline" && filtra(a));
+  const offline = social.amigos.filter(a => a.disponivel === "offline" && filtra(a)).sort((a, b) => a.nome.localeCompare(b.nome));
+  const ids = new Set(social.grupos.map(g => g.id));
+  let html = social.grupos.map(g => {
+    const lista = online.filter(a => a.grupo === g.id || (!ids.has(a.grupo) && g === social.grupos[social.grupos.length - 1]))
+      .sort((a, b) => pesoAmigo(a) - pesoAmigo(b) || a.nome.localeCompare(b.nome));
+    return lista.length ? `<div class="grupo-amigos"><h3>${esc(g.nome)} (${lista.length})</h3>${lista.map(linhaAmigo).join("")}</div>` : "";
+  }).join("");
+  if (!html) html = `<div class="suave">${termo ? "Nenhum amigo com esse nome online." : "Nenhum amigo online."}</div>`;
+  if (offline.length) {
+    // busca com texto abre os offline sozinha
+    const aberto = offlineAberto || !!termo;
+    html += `<div class="grupo-amigos"><button class="recolher" id="offline-bt">${aberto ? "▾" : "▸"} Offline (${offline.length})</button>${aberto ? offline.map(linhaAmigo).join("") : ""}</div>`;
+  }
+  $("social").innerHTML = html;
+  const ped = social.pedidos;
+  $("pedidos-c").hidden = !ped.length;
+  $("pedidos-bt").textContent = `${pedidosAbertos ? "▾" : "▸"} Pedidos de amizade (${ped.length})`;
+  $("pedidos").hidden = !pedidosAbertos;
+  if (pedidosAbertos) $("pedidos").innerHTML = ped.map(p => `<div class="amigo"><img src="${iconePerfil(p.icone)}" alt="">
+    <div class="meio"><div><b>${esc(p.nome)}</b><span class="suave">#${esc(p.tag)}</span></div></div>
+    <div class="acoes"><button class="bt" data-pedido="${esc(p.puuid)}" data-acao="recusar">Recusar</button><button class="bt prim" data-pedido="${esc(p.puuid)}" data-acao="aceitar">Aceitar</button></div></div>`).join("");
+  const nl = social.amigos.reduce((s, a) => s + a.nao_lidas, 0);
+  $("badge-amigos").hidden = !nl;
+  $("badge-amigos").textContent = nl;
+}
+async function cicloSocial(forcar) {
+  // aba aberta: a cada 3 s; fechada: a cada 15 s, só para o número de mensagens não lidas
+  const intervalo = $("aba-amigos").classList.contains("ativa") ? 3000 : 15000;
+  if (!est.conectado) { social = null; $("badge-amigos").hidden = true; return; }
+  if (buscandoSocial || (!forcar && Date.now() - ultimoSocial < intervalo)) return;
+  buscandoSocial = true;
+  const d = await fetch("/api/social").then(r => r.ok ? r.json() : null).catch(() => null);
+  buscandoSocial = false; ultimoSocial = Date.now();
+  if (d) { social = d; desenharSocial(); }
+}
+$("busca-social").oninput = desenharSocial;
+$("pedidos-bt").onclick = () => { pedidosAbertos = !pedidosAbertos; desenharSocial(); };
+$("pedidos").onclick = async e => {
+  const b = e.target.closest("button[data-pedido]"); if (!b) return;
+  b.disabled = true;
+  if (await api("/api/amigo/pedido", { puuid: b.dataset.pedido, acao: b.dataset.acao })) cicloSocial(true); else b.disabled = false;
+};
+$("social").onclick = async e => {
+  if (e.target.id === "offline-bt") { offlineAberto = !offlineAberto; return desenharSocial(); }
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.msg) return abrirConversa(b.dataset.msg);
+  b.disabled = true;
+  if (b.dataset.entrar) {
+    if (await api("/api/amigo/entrar", { sala: b.dataset.entrar })) { abrirAba("fila"); ciclo(); } else b.disabled = false;
+  } else if (b.dataset.convidar) {
+    b.textContent = "Convidado";
+    if (!(await api("/api/convidar", { id: +b.dataset.convidar }))) { b.disabled = false; b.textContent = "Convidar"; }
+  }
+};
+function abrirConversa(pid) {
+  const a = (social && social.amigos.find(x => x.pid === pid)) || {};
+  conversaPid = pid; conversaIds = null;
+  $("conversa-nome").textContent = a.nome ? a.nome + "#" + a.tag : "Conversa";
+  $("conversa-msgs").innerHTML = '<div class="suave">carregando…</div>';
+  $("conversa-texto").value = "";
+  $("conversa").classList.add("on");
+  cicloConversa(true);
+}
+$("conversa-fechar").onclick = () => { $("conversa").classList.remove("on"); conversaPid = null; cicloSocial(true); };
+const horaCurta = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+async function cicloConversa(forcar) {
+  if (!conversaPid) return;
+  if (buscandoConversa || (!forcar && Date.now() - ultimaConversa < 2000)) return;
+  const pid = conversaPid;
+  buscandoConversa = true;
+  const d = await fetch("/api/conversa?id=" + encodeURIComponent(pid)).then(r => r.ok ? r.json() : null).catch(() => null);
+  buscandoConversa = false; ultimaConversa = Date.now();
+  if (!d || pid !== conversaPid) return;
+  const ids = d.mensagens.map(m => m.id).join(",");
+  if (ids === conversaIds) return;
+  conversaIds = ids;
+  const box = $("conversa-msgs");
+  box.innerHTML = d.mensagens.map(m => `<div class="bolha${m.eu ? " eu" : ""}">${esc(m.texto)}<small>${horaCurta(m.hora)}</small></div>`).join("")
+    || '<div class="suave">Nenhuma mensagem ainda.</div>';
+  box.scrollTop = box.scrollHeight;
+}
+$("conversa-form").onsubmit = async e => {
+  e.preventDefault();
+  const texto = $("conversa-texto").value.trim(); if (!texto || !conversaPid) return;
+  if (await api("/api/conversa", { id: conversaPid, texto })) { $("conversa-texto").value = ""; cicloConversa(true); }
+};
+
 async function ciclo() {
   let recusado = false;
   const d = await fetch("/api/estado").then(r => { recusado = r.status === 403; return r.ok ? r.json() : null; }).catch(() => null);
@@ -837,7 +1002,9 @@ async function ciclo() {
   if (!d.conectado) {
     $("conta").textContent = "Os Trolls";
     $("status").textContent = "LoL fechado"; $("status").className = "pilula off";
-    est = {}; desenharFila(); desenharPartida(); desenharSelecao(); return;
+    est = {}; desenharFila(); desenharPartida(); desenharSelecao(); cicloSocial();
+    if (!social) $("social").innerHTML = '<div class="suave">Abra o LoL no PC para ver seus amigos.</div>';
+    return;
   }
   $("conta").textContent = d.conta;
   $("status").textContent = d.fase === "InProgress" && d.jogo
@@ -854,6 +1021,8 @@ async function ciclo() {
   desenharExtrasLeves();
   cicloExtras();
   cicloChat();
+  cicloSocial();
+  cicloConversa();
 }
 ciclo();
 setInterval(ciclo, 1000);
