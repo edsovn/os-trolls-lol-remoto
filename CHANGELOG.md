@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.1.2
+
+- Sala: quem está em Preencher não aparece mais como "Preencher / UNSELECTED" na lista de jogadores.
+
 ## v1.1.1
 
 - Seleção: **favoritos**. Segure o dedo num campeão para favoritar: os favoritos aparecem primeiro na lista, com uma estrela. Escolha e ban têm favoritos separados, e eles ficam guardados no PC (valem em qualquer celular).

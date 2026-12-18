@@ -453,7 +453,7 @@ function desenharMembros(l) {
   const membros = (l.membros || []).map(m => `<div class="membro">
       <img src="${asset(`/lol-game-data/assets/v1/profile-icons/${m.icone}.jpg`)}" alt="">
       <div class="meio"><div><b>${esc(m.eu ? "Você" : m.nome)}</b>${m.lider ? ' <span class="etiqueta" style="color:var(--destaque)">LÍDER</span>' : ""}</div>
-        ${l.usa_posicoes && m.posicoes[0] ? `<div class="suave">${m.posicoes.filter(Boolean).map(p => POS_NOME[p] || p).join(" / ")}</div>` : ""}</div>
+        ${l.usa_posicoes && POS_NOME[m.posicoes[0]] ? `<div class="suave">${m.posicoes.filter(p => POS_NOME[p]).map(p => POS_NOME[p]).join(" / ")}</div>` : ""}</div>
       ${souLider && !m.eu ? `<div class="acoes"><button class="bt" data-id="${m.id}" data-acao="promote">Líder</button><button class="bt ruim" data-id="${m.id}" data-acao="kick">Expulsar</button></div>` : ""}
     </div>`).join("");
   const pendentes = (l.convidados || []).map(c => `<div class="membro"><span class="pendente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><div class="meio"><div>${esc(c.nome || "Amigo")}</div><div class="suave">Convite enviado…</div></div></div>`).join("");
