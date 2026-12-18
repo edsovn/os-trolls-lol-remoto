@@ -1,5 +1,12 @@
 # Novidades
 
+## v1.2.0
+
+- **Placar ao vivo**: durante a partida, a aba Fila mostra o placar, o tempo, seu ouro e todos os jogadores com campeão, nível, K/D/A, CS, itens e o tempo para renascer.
+- **Honrar pelo celular**: no fim da partida aparecem os aliados para honrar, com os votos que você ainda tem.
+- **Jogar de novo**: no fim da partida, um botão volta para a mesma sala.
+- **Resultado da partida**: vitória ou derrota, duração, seu K/D/A, CS, itens, ouro e dano, e a lista completa dos 10 jogadores. Fica na aba Fila até você fechar no ✕ (o cliente apaga as estatísticas segundos depois, o programa guarda).
+
 ## v1.1.3
 
 - Sala: botão **Trocar modo** para o líder mudar o modo da sala (ex.: Escolha alternada → ARAM) sem desfazer o grupo.

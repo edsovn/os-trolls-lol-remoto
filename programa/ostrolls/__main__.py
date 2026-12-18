@@ -204,6 +204,7 @@ def main():
     except OSError:
         pass
     threading.Thread(target=servidor.vigia_auto_aceitar, daemon=True).start()
+    threading.Thread(target=servidor.vigia_fim_de_partida, daemon=True).start()
 
     from .interface import Interface
     interface = Interface(f"http://{ip_da_rede()}:{porta}", ao_sair=srv.shutdown, iniciar_oculto=args.oculto)

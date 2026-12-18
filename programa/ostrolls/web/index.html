@@ -180,6 +180,31 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 #chat-form { display: flex; gap: 8px; }
 #chat-form input { flex: 1; min-width: 0; font: inherit; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
 #chat-form button.bt { width: auto; }
+/* fim de partida e partida ao vivo */
+.honra-item { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.honra-item + .honra-item { border-top: 1px solid var(--borda); }
+.honra-item img { width: 36px; height: 36px; border-radius: 8px; flex: none; }
+.honra-item .meio { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.honra-item button.bt { width: auto; padding: 7px 12px; font-size: 13px; }
+.vitoria { color: var(--destaque); } .derrota { color: var(--perigo); }
+#resultado-titulo { font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--texto); }
+.placar { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.placar .x { color: var(--suave); font-weight: 400; margin: 0 6px; font-size: 16px; }
+.time-titulo { font-size: 12px; font-weight: 600; color: var(--suave); text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 2px; }
+.lj { display: flex; align-items: center; gap: 8px; padding: 5px 0; min-width: 0; }
+.lj + .lj { border-top: 1px solid var(--borda); }
+.lj.eu { background: var(--painel2); border-radius: 8px; padding: 5px; }
+.lj > .camp { position: relative; flex: none; }
+.lj > .camp img { width: 34px; height: 34px; border-radius: 8px; display: block; }
+.lj > .camp small { position: absolute; right: -3px; bottom: -3px; background: var(--bg); border-radius: 6px; font-size: 10px; padding: 0 3px; }
+.lj.morto > .camp img { filter: grayscale(1); opacity: .6; }
+.lj > .camp b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 13px; text-shadow: 0 0 3px #000; }
+.lj .meio { flex: 1; min-width: 0; }
+.lj .meio > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.lj .kda { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--suave); }
+.lj .kda b { color: var(--texto); }
+.itens { display: flex; gap: 2px; margin-top: 2px; }
+.itens img { width: 18px; height: 18px; border-radius: 3px; background: var(--painel2); }
 /* amigos */
 nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 99px; background: var(--perigo); color: #fff; font-size: 11px; line-height: 18px; }
 .grupo-amigos + .grupo-amigos { margin-top: 14px; }
@@ -224,6 +249,23 @@ nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; marg
 
 <main>
   <section class="aba ativa" id="aba-fila">
+    <div class="cartao" id="honra-c" hidden>
+      <h2 id="honra-titulo">Honrar um aliado</h2>
+      <div id="honra"></div>
+    </div>
+    <div class="cartao" id="de-novo-c" hidden>
+      <button class="bt prim" id="bt-de-novo">Jogar de novo</button>
+    </div>
+    <div class="cartao" id="ao-vivo-c" hidden>
+      <div class="linha" style="margin-bottom:8px"><div class="placar" id="placar"></div><div class="suave" id="ao-vivo-info"></div></div>
+      <div id="ao-vivo"></div>
+    </div>
+    <div class="cartao" id="resultado-c" hidden>
+      <div class="linha"><h2 style="margin:0" id="resultado-titulo"></h2><button class="bt" id="resultado-fechar" style="width:auto;padding:5px 10px">✕</button></div>
+      <div id="resultado-eu" style="margin-top:8px"></div>
+      <button class="recolher" id="resultado-mais"></button>
+      <div id="resultado-times" hidden></div>
+    </div>
     <div class="cartao" id="convites" hidden>
       <h2>Convites</h2>
       <div id="convites-lista"></div>
@@ -950,6 +992,95 @@ async function avisarInicio(d) {
 }
 
 // Ciclo
+// Fim de partida: honra, jogar de novo e resultado; durante a partida: placar ao vivo
+const FIM = ["WaitingForStats", "PreEndOfGame", "EndOfGame"];
+function desenharHonra() {
+  const h = est.honra;
+  $("honra-c").hidden = !h || !h.aliados.length;
+  if ($("honra-c").hidden) return;
+  $("honra-titulo").textContent = h.votos_restantes ? `Honrar um aliado (${h.votos_restantes} ${h.votos_restantes > 1 ? "votos" : "voto"})` : "Honra enviada";
+  const chave = JSON.stringify(h);
+  if ($("honra").dataset.chave === chave) return;
+  $("honra").dataset.chave = chave;
+  $("honra").innerHTML = h.aliados.map(a => `<div class="honra-item"><img src="${icone(a.campeao)}" alt="">
+    <div class="meio"><b>${esc(a.nome)}</b> <span class="suave">${esc(POS_NOME[a.posicao] || "")}</span></div>
+    ${a.honrado ? '<span class="suave">❤ Honrado</span>' : `<button class="bt prim" data-puuid="${esc(a.puuid)}"${h.votos_restantes ? "" : " disabled"}>❤ Honrar</button>`}</div>`).join("");
+}
+$("honra").onclick = async e => {
+  const b = e.target.closest("button[data-puuid]"); if (!b) return;
+  b.disabled = true;
+  if (await api("/api/honrar", { puuid: b.dataset.puuid })) ciclo(); else b.disabled = false;
+};
+$("bt-de-novo").onclick = async () => {
+  $("bt-de-novo").disabled = true;
+  await api("/api/jogar-de-novo", {});
+  $("bt-de-novo").disabled = false;
+  ciclo();
+};
+
+// resultado da última partida: fica até fechar no ✕ ou começar outra seleção
+let resultado = null, resultadoId = null, resultadoAberto = false;
+const lerTexto = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const gravarTexto = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+function linhaJogador(j, iconesItens) {
+  const itens = (j.itens || []).map(i => typeof i === "object" ? i : { id: i, icone: (iconesItens || {})[i] });
+  return `<div class="lj${j.eu ? " eu" : ""}${j.morto ? " morto" : ""}">
+    <div class="camp"><img src="${icone(j.campeao)}" alt="">${j.nivel ? `<small>${j.nivel}</small>` : ""}${j.morto && j.volta ? `<b>${j.volta}</b>` : ""}</div>
+    <div class="meio"><div>${esc(j.eu ? "Você" : j.nome)}</div>
+      <div class="itens">${itens.map(i => `<img src="${asset(i.icone)}" alt="">`).join("")}</div></div>
+    <div class="kda"><b>${j.k}/${j.d}/${j.a}</b><br>${j.cs} CS</div></div>`;
+}
+async function cicloResultado() {
+  const id = est.resultado;
+  const fechado = lerTexto("resultadoFechado");
+  const escondido = !id || String(id) === fechado || ["ChampSelect", "GameStart", "InProgress"].includes(est.fase);
+  if (escondido) { $("resultado-c").hidden = true; return; }
+  if (id !== resultadoId) {
+    resultadoId = id;
+    const d = await fetch("/api/resultado").then(r => r.ok ? r.json() : null).catch(() => null);
+    resultado = d && d.resultado;
+    resultadoAberto = false;
+  }
+  if (!resultado) { $("resultado-c").hidden = true; return; }
+  const r = resultado, eu = r.eu;
+  $("resultado-c").hidden = false;
+  $("resultado-titulo").innerHTML = `<span class="${r.vitoria ? "vitoria" : "derrota"}">${r.vitoria ? "Vitória" : "Derrota"}</span> · ${mmss(r.duracao)}${r.fila ? ` · <span class="suave">${esc(r.fila)}</span>` : ""}`;
+  $("resultado-eu").innerHTML = linhaJogador(Object.assign({}, eu, { eu: true }), r.icones_itens)
+    + `<div class="suave" style="margin-top:4px">${eu.ouro.toLocaleString("pt-BR")} de ouro · ${eu.dano.toLocaleString("pt-BR")} de dano em campeões</div>`;
+  $("resultado-mais").textContent = (resultadoAberto ? "▾" : "▸") + " Todos os jogadores";
+  $("resultado-times").hidden = !resultadoAberto;
+  if (resultadoAberto && !$("resultado-times").innerHTML) {
+    $("resultado-times").innerHTML = r.times.map((t, i) => `<div class="time-titulo">${i ? "Inimigos" : "Seu time"}</div>${t.map(j => linhaJogador(j, r.icones_itens)).join("")}`).join("");
+  }
+}
+$("resultado-mais").onclick = () => { resultadoAberto = !resultadoAberto; if (!resultadoAberto) $("resultado-times").innerHTML = ""; cicloResultado(); };
+$("resultado-fechar").onclick = () => { gravarTexto("resultadoFechado", String(resultadoId)); $("resultado-c").hidden = true; };
+
+// placar ao vivo: só com a partida rolando e a aba Fila aberta
+let buscandoAoVivo = false, ultimoAoVivo = 0;
+async function cicloAoVivo() {
+  const rolando = est.fase === "InProgress" && est.jogo && est.jogo.comecou;
+  if (!rolando) { $("ao-vivo-c").hidden = true; return; }
+  if (!$("aba-fila").classList.contains("ativa") || buscandoAoVivo || Date.now() - ultimoAoVivo < 3000) return;
+  buscandoAoVivo = true;
+  const d = await fetch("/api/partida-ao-vivo").then(r => r.ok ? r.json() : null).catch(() => null);
+  buscandoAoVivo = false; ultimoAoVivo = Date.now();
+  const p = d && d.partida;
+  $("ao-vivo-c").hidden = !p;
+  if (!p) return;
+  $("placar").innerHTML = `<span class="vitoria">${p.placar[0]}</span><span class="x">×</span><span class="derrota">${p.placar[1]}</span>`;
+  $("ao-vivo-info").textContent = `${mmss(p.tempo)} · ${p.ouro.toLocaleString("pt-BR")} de ouro`;
+  $("ao-vivo").innerHTML = `<div class="time-titulo">Seu time</div>${p.aliados.map(j => linhaJogador(j)).join("")}`
+    + `<div class="time-titulo">Inimigos</div>${p.inimigos.map(j => linhaJogador(j)).join("")}`;
+}
+function desenharFimDePartida() {
+  desenharHonra();
+  // no fim de partida o cliente oferece voltar para a mesma sala
+  $("de-novo-c").hidden = !(est.fase === "EndOfGame" || est.fase === "PreEndOfGame");
+  cicloResultado();
+  cicloAoVivo();
+}
+
 // Amigos: lista com o que cada um está fazendo, entrar no grupo, convidar, pedidos e mensagens
 let social = null, buscandoSocial = false, ultimoSocial = 0, offlineAberto = false, pedidosAbertos = false;
 let conversaPid = null, conversaIds = null, buscandoConversa = false, ultimaConversa = 0;
@@ -1082,7 +1213,7 @@ async function ciclo() {
   if (!d.conectado) {
     $("conta").textContent = "Os Trolls";
     $("status").textContent = "LoL fechado"; $("status").className = "pilula off";
-    est = {}; desenharFila(); desenharPartida(); desenharSelecao(); cicloSocial();
+    est = {}; desenharFila(); desenharPartida(); desenharSelecao(); cicloSocial(); desenharFimDePartida();
     if (!social) $("social").innerHTML = '<div class="suave">Abra o LoL no PC para ver seus amigos.</div>';
     return;
   }
@@ -1103,6 +1234,7 @@ async function ciclo() {
   cicloChat();
   cicloSocial();
   cicloConversa();
+  desenharFimDePartida();
 }
 ciclo();
 setInterval(ciclo, 1000);

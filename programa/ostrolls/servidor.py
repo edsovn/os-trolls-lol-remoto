@@ -434,6 +434,10 @@ def estado():
         out["selecao"] = resumo_selecao()
     if fase == "InProgress":
         out["jogo"] = jogo_em_andamento()
+    if fase in ("WaitingForStats", "PreEndOfGame", "EndOfGame"):
+        out["honra"] = honra()
+    # o celular busca o resultado completo em /api/resultado quando esse id muda
+    out["resultado"] = (_cache.get("resultado") or {}).get("id")
     return out
 
 
@@ -479,6 +483,118 @@ def acao_selecao(campeao, confirmar):
         if depois and depois["minha_acao"] and depois["minha_acao"]["id"] == acao:
             return 502, {"erro": "O cliente não confirmou. Tente de novo."}
     return 200, {"ok": True}
+
+
+def _mapa_assets():
+    """Ícones de item ({id: caminho}) e campeões pelo apelido interno ({"JarvanIV": 59}), uma vez por sessão."""
+    with _trava_cache:
+        if _cache.get("itens") and _cache.get("alias"):
+            return _cache["itens"], _cache["alias"]
+    itens = {i["id"]: i.get("iconPath") or "" for i in lcu.get("/lol-game-data/assets/v1/items.json") or []}
+    alias = {(c.get("alias") or "").lower(): c["id"]
+             for c in lcu.get("/lol-game-data/assets/v1/champion-summary.json") or [] if c.get("id", -1) > 0}
+    if itens and alias:
+        with _trava_cache:
+            _cache["itens"], _cache["alias"] = itens, alias
+    return itens, alias
+
+
+def partida_ao_vivo():
+    """Placar da partida em andamento pela API do próprio jogo (porta 2999): times, K/D/A, CS, itens e ouro."""
+    try:
+        with urllib.request.urlopen("https://127.0.0.1:2999/liveclientdata/allgamedata", context=_ctx_jogo, timeout=2) as r:
+            d = json.loads(r.read())
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    if not d.get("allPlayers"):
+        return None
+    itens, alias = _mapa_assets()
+    ativo = d.get("activePlayer") or {}
+    eu_id = ativo.get("riotId") or ativo.get("summonerName") or ""
+    jogadores = d["allPlayers"]
+    meu_time = next((j.get("team") for j in jogadores if (j.get("riotId") or j.get("summonerName")) == eu_id), "ORDER")
+
+    def jogador(j):
+        s = j.get("scores") or {}
+        apelido = (j.get("rawChampionName") or "").rsplit("_", 1)[-1].lower()
+        return {
+            "nome": j.get("riotIdGameName") or (j.get("summonerName") or "").split("#")[0],
+            "campeao": alias.get(apelido, 0), "nome_campeao": j.get("championName") or "",
+            "nivel": j.get("level") or 0, "posicao": j.get("position") or "",
+            "k": s.get("kills", 0), "d": s.get("deaths", 0), "a": s.get("assists", 0), "cs": s.get("creepScore", 0),
+            "morto": bool(j.get("isDead")), "volta": round(j.get("respawnTimer") or 0),
+            "itens": [{"id": i.get("itemID"), "icone": itens.get(i.get("itemID"), "")}
+                      for i in sorted(j.get("items") or [], key=lambda i: i.get("slot", 9)) if i.get("slot", 9) < 7],
+            "eu": (j.get("riotId") or j.get("summonerName")) == eu_id,
+        }
+    abates = {"ORDER": 0, "CHAOS": 0}
+    for j in jogadores:
+        abates[j.get("team", "ORDER")] = abates.get(j.get("team", "ORDER"), 0) + (j.get("scores") or {}).get("kills", 0)
+    outro = "CHAOS" if meu_time == "ORDER" else "ORDER"
+    return {
+        "tempo": (d.get("gameData") or {}).get("gameTime", 0),
+        "ouro": int(ativo.get("currentGold") or 0),
+        "placar": [abates.get(meu_time, 0), abates.get(outro, 0)],
+        "aliados": [jogador(j) for j in jogadores if j.get("team") == meu_time],
+        "inimigos": [jogador(j) for j in jogadores if j.get("team") != meu_time],
+    }
+
+
+def _resumo_resultado(eog):
+    """Resultado da partida a partir do bloco de estatísticas do fim de jogo."""
+    def jogador(p):
+        st = p.get("stats") or {}
+        return {"nome": p.get("riotIdGameName") or p.get("summonerName") or "", "campeao": p.get("championId") or 0,
+                "k": st.get("CHAMPIONS_KILLED", 0), "d": st.get("NUM_DEATHS", 0), "a": st.get("ASSISTS", 0),
+                "cs": st.get("MINIONS_KILLED", 0) + st.get("NEUTRAL_MINIONS_KILLED", 0),
+                "ouro": st.get("GOLD_EARNED", 0), "dano": st.get("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", 0),
+                "nivel": st.get("LEVEL", 0), "itens": [i for i in p.get("items") or [] if i],
+                "eu": bool(p.get("isLocalPlayer"))}
+    times = sorted(eog.get("teams") or [], key=lambda t: not t.get("isPlayerTeam"))
+    if not times:
+        return None
+    itens, _ = _mapa_assets()
+    eu = jogador(eog.get("localPlayer") or {})
+    return {
+        "id": eog.get("gameId"), "vitoria": bool(times[0].get("isWinningTeam")),
+        # o bloco do fim de jogo não traz a fila; a sessão do cliente ainda é a da partida nessa hora
+        "duracao": eog.get("gameLength") or 0,
+        "fila": (((lcu.get("/lol-gameflow/v1/session") or {}).get("gameData") or {}).get("queue") or {}).get("description") or "",
+        "eu": eu, "times": [[jogador(p) for p in t.get("players") or []] for t in times],
+        "icones_itens": {i: itens.get(i, "") for t in times for p in t.get("players") or [] for i in p.get("items") or [] if i},
+        "quando": int(time.time()),
+    }
+
+
+def honra():
+    """Votação de honra do fim de partida (só existe por alguns segundos, antes do resultado)."""
+    b = lcu.get("/lol-honor-v2/v1/ballot") or {}
+    if not b.get("eligibleAllies") or not b.get("gameId"):
+        return None
+    votos = (b.get("votePool") or {}).get("votes", 0)
+    honrados = {h.get("recipientPuuid") for h in b.get("honoredPlayers") or []}
+    return {"partida": b["gameId"], "votos_restantes": max(0, votos - len(honrados)),
+            "aliados": [{"puuid": a.get("puuid"), "id": a.get("summonerId"), "nome": a.get("summonerName") or "",
+                         "campeao": a.get("championId") or 0, "posicao": a.get("role") or "",
+                         "honrado": a.get("puuid") in honrados} for a in b["eligibleAllies"] if not a.get("botPlayer")]}
+
+
+def vigia_fim_de_partida():
+    """Guarda o resultado da última partida: o cliente apaga as estatísticas segundos depois (volta para a sala),
+    então o celular mostra o que ficou guardado aqui."""
+    while True:
+        time.sleep(2)
+        fase = lcu.get("/lol-gameflow/v1/gameflow-phase")
+        if fase not in ("WaitingForStats", "PreEndOfGame", "EndOfGame"):
+            continue
+        eog = lcu.get("/lol-end-of-game/v1/eog-stats-block")
+        if eog and eog.get("gameId") and (_cache.get("resultado") or {}).get("id") != eog["gameId"]:
+            try:
+                r = _resumo_resultado(eog)
+            except Exception:
+                r = None
+            if r:
+                _cache["resultado"] = r
 
 
 def vigia_auto_aceitar():
@@ -592,6 +708,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, estado())
         if url.path == "/api/filas":
             return self._json(200, filas_disponiveis())
+        if url.path == "/api/resultado":
+            return self._json(200, {"resultado": _cache.get("resultado")})
+        if url.path == "/api/partida-ao-vivo":
+            return self._json(200, {"partida": partida_ao_vivo()})
         if url.path == "/api/social":
             dados = social()
             return self._json(200 if dados else 503, dados or {"erro": "Cliente do LoL fechado."})
@@ -713,6 +833,17 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return self._json(400, {"erro": "Amigo inválido."})
             return repassa("POST", "/lol-lobby/v2/lobby/invitations", [{"toSummonerId": alvo}])
+        if rota == "/api/honrar":
+            h = honra()
+            alvo = next((a for a in (h or {}).get("aliados", []) if a["puuid"] == c.get("puuid")), None)
+            if not h or not alvo:
+                return self._json(409, {"erro": "A votação de honra já terminou."})
+            if not h["votos_restantes"]:
+                return self._json(409, {"erro": "Você já usou seus votos de honra."})
+            return repassa("POST", "/lol-honor-v2/v1/honor-player",
+                           {"gameId": h["partida"], "honorType": "HEART", "puuid": alvo["puuid"], "summonerId": alvo["id"] or 0})
+        if rota == "/api/jogar-de-novo":
+            return repassa("POST", "/lol-lobby/v2/play-again")
         if rota == "/api/amigo/entrar":
             sala = str(c.get("sala") or "")
             if not sala:
