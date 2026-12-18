@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.2.1
+
+- Janela do PC: a tela não encolhe mais quando uma lista cresce e aparece a barra de rolagem (ex.: abrir os amigos offline).
+
 ## v1.2.0
 
 - **Placar ao vivo**: durante a partida, a aba Fila mostra o placar, o tempo, seu ouro e todos os jogadores com campeão, nível, K/D/A, CS, itens e o tempo para renascer.
