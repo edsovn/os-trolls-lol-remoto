@@ -125,6 +125,7 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: var(--suave); }
 .ponto.st-chat { background: var(--destaque); } .ponto.st-away { background: var(--aviso); } .ponto.st-dnd { background: var(--perigo); }
 /* posições na sala */
+#filas-troca button.bt.prim:disabled { opacity: 1; }  /* modo atual: destacado, não apagado */
 #posicoes { display: block; margin-bottom: 10px; }
 .pos-atual { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pos-atual button { font: inherit; text-align: left; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
@@ -232,7 +233,9 @@ nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; marg
       <div id="filas"><div class="suave">carregando…</div></div>
     </div>
     <div class="cartao" id="com-lobby" hidden>
-      <h2 id="nome-fila">Sala</h2>
+      <div class="linha" style="margin-bottom:10px"><h2 id="nome-fila" style="margin:0">Sala</h2>
+        <button class="bt" id="bt-trocar-modo" style="width:auto;padding:7px 12px" hidden>Trocar modo</button></div>
+      <div id="filas-troca" hidden style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--borda)"></div>
       <div id="posicoes">
         <div class="pos-atual">
           <button data-slot="0"><small>Principal</small><b>—</b></button>
@@ -395,6 +398,35 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => abrirAba(
 
 // Fila
 // filas: a lista vem do próprio cliente (muda com eventos e filas temporárias)
+// botões das filas por grupo; `atual` destaca o modo da sala (trocar modo)
+function htmlFilas(d, atual) {
+  const botao = f => `<button class="bt${f.id === atual ? " prim" : ""}" data-fila="${f.id}"${f.id === atual ? " disabled" : ""}>${esc(f.nome).replace(/-/g, "‑")}${f.temporaria ? '<span class="etiqueta">TEMPORÁRIA</span>' : ""}</button>`;
+  return d.grupos.map(g => `<div class="grupo-fila"><h3>${esc(g.grupo)}</h3><div class="grade">${g.filas.map(botao).join("")}</div></div>`).join("");
+}
+// trocar o modo da sala sem desfazer o grupo (só o líder, fora da fila)
+let trocaAberta = false;
+$("bt-trocar-modo").onclick = async () => {
+  trocaAberta = !trocaAberta;
+  desenharTrocaModo();
+  if (!trocaAberta) return;
+  $("filas-troca").innerHTML = '<div class="suave">carregando…</div>';
+  const d = await fetch("/api/filas").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!trocaAberta) return;
+  $("filas-troca").innerHTML = d && d.grupos.length ? htmlFilas(d, est.lobby && est.lobby.fila) : '<div class="suave">Não consegui carregar os modos.</div>';
+};
+$("filas-troca").onclick = async e => {
+  const b = e.target.closest("[data-fila]"); if (!b || b.disabled) return;
+  b.disabled = true;
+  if (await api("/api/fila/criar", { fila: +b.dataset.fila })) { trocaAberta = false; desenharTrocaModo(); ciclo(); } else b.disabled = false;
+};
+function desenharTrocaModo() {
+  const l = est.lobby;
+  const pode = !!(l && l.lider && !l.buscando && !l.personalizada);
+  if (!pode) trocaAberta = false;
+  $("bt-trocar-modo").hidden = !pode;
+  $("bt-trocar-modo").textContent = trocaAberta ? "Cancelar" : "Trocar modo";
+  $("filas-troca").hidden = !trocaAberta;
+}
 async function carregarFilas() {
   if (buscandoFilas) return;
   buscandoFilas = true;
@@ -403,8 +435,7 @@ async function carregarFilas() {
   if (!d) return;
   if (!d.grupos.length && !d.personalizadas.length) return;  // cliente ainda subindo: tenta de novo no próximo ciclo
   filasCliente = d;
-  const botao = f => `<button class="bt" data-fila="${f.id}">${esc(f.nome).replace(/-/g, "‑")}${f.temporaria ? '<span class="etiqueta">TEMPORÁRIA</span>' : ""}</button>`;
-  let html = d.grupos.map(g => `<div class="grupo-fila"><h3>${esc(g.grupo)}</h3><div class="grade">${g.filas.map(botao).join("")}</div></div>`).join("");
+  let html = htmlFilas(d);
   if (d.personalizadas.length) {
     html += `<div class="grupo-fila"><h3>Personalizada</h3><div class="linha" style="margin:0">
       <select id="tipo-personalizada">${d.personalizadas.map(f => `<option value="${f.id}">${esc(f.nome)}</option>`).join("")}</select>
@@ -561,6 +592,7 @@ function desenharFila() {
   $("bt-buscar").textContent = l.personalizada ? "Iniciar seleção de campeões" : l.buscando ? "Sair da fila" : "Buscar partida";
   $("bt-buscar").className = "bt " + (l.buscando ? "ruim" : "prim");
   $("bt-buscar").disabled = !l.lider;
+  desenharTrocaModo();
 }
 let avisouPartida = false;
 function desenharPartida() {

@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.1.3
+
+- Sala: botão **Trocar modo** para o líder mudar o modo da sala (ex.: Escolha alternada → ARAM) sem desfazer o grupo.
+
 ## v1.1.2
 
 - Sala: quem está em Preencher não aparece mais como "Preencher / UNSELECTED" na lista de jogadores.
