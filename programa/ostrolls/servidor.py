@@ -648,10 +648,15 @@ class Handler(BaseHTTPRequestHandler):
             mapa = campeoes()
             escolhiveis = lcu.get("/lol-champ-select/v1/pickable-champion-ids")
             baniveis = lcu.get("/lol-champ-select/v1/bannable-champion-ids")
+            # fora da fase de bans o cliente responde [-1]: aí a lista ainda não vale (a página pede de novo no ban)
+            baniveis = [i for i in baniveis or [] if i > 0] or None
+            favs = {"pick": [], "ban": []}
+            favs.update(CONFIG.get("favoritos") or {})
             return self._json(200, {
                 "todos": [{"id": i, "nome": n} for i, n in sorted(mapa.items(), key=lambda x: x[1])],
                 "escolhiveis": escolhiveis,
                 "baniveis": baniveis,
+                "favoritos": favs,
             })
         if url.path.startswith("/img/campeao/"):
             try:
@@ -763,6 +768,24 @@ class Handler(BaseHTTPRequestHandler):
             return repassa("POST", "/lol-matchmaking/v1/ready-check/accept")
         if rota == "/api/partida/recusar":
             return repassa("POST", "/lol-matchmaking/v1/ready-check/decline")
+        if rota == "/api/favorito":
+            # liga/desliga um campeão nos favoritos de escolha ("pick") ou de ban ("ban"); fica no config do PC
+            tipo = c.get("tipo")
+            try:
+                campeao = int(c.get("campeao"))
+            except (TypeError, ValueError):
+                campeao = 0
+            if tipo not in ("pick", "ban") or campeao <= 0:
+                return self._json(400, {"erro": "Favorito inválido."})
+            favs = {"pick": [], "ban": []}
+            favs.update(CONFIG.get("favoritos") or {})
+            lista = [x for x in favs.get(tipo) or [] if x != campeao]
+            if len(lista) == len(favs.get(tipo) or []):
+                lista.append(campeao)
+            favs[tipo] = lista
+            CONFIG["favoritos"] = favs
+            salvar_config(CONFIG)
+            return self._json(200, {"favoritos": favs})
         if rota == "/api/auto-aceitar":
             CONFIG["auto_aceitar"] = bool(c.get("ligado"))
             salvar_config(CONFIG)

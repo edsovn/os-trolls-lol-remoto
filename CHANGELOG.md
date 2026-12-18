@@ -1,5 +1,11 @@
 # Novidades
 
+## v1.1.1
+
+- Seleção: **favoritos**. Segure o dedo num campeão para favoritar: os favoritos aparecem primeiro na lista, com uma estrela. Escolha e ban têm favoritos separados, e eles ficam guardados no PC (valem em qualquer celular).
+- Seleção: os campeões e as skins ficaram menores, cabendo mais na tela.
+- Seleção: corrigida a lista de banir, que podia vir vazia ("Nenhum campeão") porque era carregada antes de os bans começarem.
+
 ## v1.1.0
 
 - Nova aba **Amigos**:

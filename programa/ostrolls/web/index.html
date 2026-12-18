@@ -82,8 +82,15 @@ select { font: inherit; background: var(--painel2); color: var(--texto); border:
 .vez.ban { background: var(--perigo); color: #fff; }
 .vez.espera { background: var(--painel2); color: var(--suave); font-weight: 600; }
 input[type=search] { font: inherit; width: 100%; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
-.campeoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
-.campeao { background: none; border: 2px solid transparent; border-radius: 10px; padding: 3px; color: var(--texto); font: inherit; font-size: 11px; text-align: center; }
+.campeoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
+.campeao { position: relative; background: none; border: 2px solid transparent; border-radius: 10px; padding: 2px; color: var(--texto); font: inherit; font-size: 10px; text-align: center;
+  -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.campeao img { -webkit-user-drag: none; pointer-events: none; }
+.campeao.fav::after { content: "★"; position: absolute; top: 0; right: 2px; font-size: 13px; color: var(--aviso); text-shadow: 0 0 3px #000; }
+.titulo-fav { grid-column: 1 / -1; margin: 4px 0 0; font-size: 11px; font-weight: 600; color: var(--suave); text-transform: uppercase; letter-spacing: .05em; }
+.titulo-fav:first-child { margin-top: 0; }
+#dica { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 30; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); padding: 8px 14px; border-radius: 99px; font-size: 13px; display: none; white-space: nowrap; }
+#dica.on { display: block; }
 .campeao img { width: 100%; aspect-ratio: 1; border-radius: 8px; display: block; background: var(--painel2); }
 .campeao span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .campeao.sel { border-color: var(--destaque); }
@@ -157,7 +164,7 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .runa span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runa.sel { border-color: var(--destaque); background: var(--painel2); }
 .carrossel { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
-.skin { flex: none; width: 110px; background: none; border: 2px solid transparent; border-radius: 12px; padding: 0; color: var(--texto); font: inherit; font-size: 11px; scroll-snap-align: start; }
+.skin { flex: none; width: 84px; background: none; border: 2px solid transparent; border-radius: 12px; padding: 0; color: var(--texto); font: inherit; font-size: 11px; scroll-snap-align: start; }
 .skin img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; background: var(--painel2); }
 .skin span { display: block; padding: 3px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skin.sel { border-color: var(--destaque); }
@@ -347,6 +354,7 @@ nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; marg
   <div class="suave" id="partida-resp" style="margin-top:10px"></div>
 </div></div>
 <div id="aviso"></div>
+<div id="dica"></div>
 
 <script>
 let filasCliente = null, buscandoFilas = false;
@@ -622,19 +630,58 @@ function desenharSelecao() {
   }
   if (cards.length) $("escolha").hidden = true;  // com cards, a lista completa não vale
   // a busca vale só para a vez atual: confirmar pelo PC ou o tempo acabar também a limpam
-  if (a && campeoes && tipoLista !== a.tipo) { tipoLista = a.tipo; escolhido = a.campeao || 0; $("busca").value = ""; desenharLista(); }
+  if (a && campeoes && tipoLista !== a.tipo) {
+    tipoLista = a.tipo; escolhido = a.campeao || 0; $("busca").value = ""; desenharLista();
+    // o cliente só libera a lista de banidos quando os bans começam: busca de novo nessa hora
+    if (a.tipo === "ban") atualizarCampeoes();
+  }
   if (!a && tipoLista) { tipoLista = null; $("busca").value = ""; }
   atualizarConfirmar();
 }
+async function atualizarCampeoes() {
+  const d = await fetch("/api/campeoes").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (d) { campeoes = d; desenharLista(); }
+}
+// favoritos: um conjunto para escolher (vale também para declarar) e outro para banir
+const tipoFav = () => tipoLista === "ban" ? "ban" : "pick";
+const favoritos = () => (campeoes && campeoes.favoritos && campeoes.favoritos[tipoFav()]) || [];
 function desenharLista() {
   if (!campeoes || !tipoLista) return;
   const permitidos = new Set((tipoLista === "ban" ? campeoes.baniveis : campeoes.escolhiveis) || campeoes.todos.filter(c => c.id < 1000).map(c => c.id));
   const termo = $("busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const lista = campeoes.todos.filter(c => permitidos.has(c.id) && c.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(termo));
-  $("lista").innerHTML = lista.map(c => `<button class="campeao${c.id === escolhido ? " sel" : ""}" data-id="${c.id}"><img loading="lazy" src="${icone(c.id)}" alt=""><span>${esc(c.nome)}</span></button>`).join("")
-    || `<div class="vazio">Nenhum campeão.</div>`;
+  const favs = new Set(favoritos());
+  const botao = c => `<button class="campeao${c.id === escolhido ? " sel" : ""}${favs.has(c.id) ? " fav" : ""}" data-id="${c.id}"><img loading="lazy" src="${icone(c.id)}" alt=""><span>${esc(c.nome)}</span></button>`;
+  // sem busca: os favoritos aparecem primeiro, na ordem em que foram marcados
+  const doTopo = termo ? [] : favoritos().map(id => lista.find(c => c.id === id)).filter(Boolean);
+  const topo = doTopo.length ? `<h3 class="titulo-fav">${tipoLista === "ban" ? "Bans favoritos" : "Favoritos"}</h3>${doTopo.map(botao).join("")}<h3 class="titulo-fav">Todos</h3>`
+    : termo ? "" : `<div class="suave" style="grid-column:1/-1">Segure um campeão para ${tipoLista === "ban" ? "pôr nos bans favoritos" : "favoritar"}.</div>`;
+  $("lista").innerHTML = topo
+    + (lista.map(botao).join("") || `<div class="vazio">Nenhum campeão.</div>`);
 }
 $("busca").oninput = desenharLista;
+// segurar o dedo num campeão liga/desliga o favorito
+let toqueLongo = null, ignorarClique = false;
+$("lista").addEventListener("pointerdown", e => {
+  const b = e.target.closest(".campeao"); if (!b) return;
+  ignorarClique = false;
+  clearTimeout(toqueLongo);
+  toqueLongo = setTimeout(async () => {
+    ignorarClique = true;
+    if (navigator.vibrate) navigator.vibrate(30);
+    const id = +b.dataset.id, era = favoritos().includes(id);
+    const d = await api("/api/favorito", { tipo: tipoFav(), campeao: id });
+    if (d && campeoes) { campeoes.favoritos = d.favoritos; desenharLista(); }
+    if (d) mostrarDica((era ? "Tirado dos " : "Adicionado aos ") + (tipoFav() === "ban" ? "bans favoritos." : "favoritos."));
+  }, 500);
+});
+["pointerup", "pointercancel", "pointerleave"].forEach(ev => $("lista").addEventListener(ev, () => clearTimeout(toqueLongo)));
+$("lista").addEventListener("pointermove", e => { if (Math.abs(e.movementY) + Math.abs(e.movementX) > 4) clearTimeout(toqueLongo); });
+$("lista").addEventListener("contextmenu", e => e.preventDefault());  // o toque longo não abre o menu do navegador
+function mostrarDica(msg) {
+  $("dica").textContent = msg; $("dica").classList.add("on");
+  clearTimeout(mostrarDica.t); mostrarDica.t = setTimeout(() => $("dica").classList.remove("on"), 1800);
+}
 $("cards").onclick = async e => {
   const b = e.target.closest("button[data-id]"); if (!b || ocupado) return;
   ocupado = true;
@@ -645,9 +692,10 @@ $("cards").onclick = async e => {
 };
 $("lista").onclick = e => {
   const b = e.target.closest(".campeao"); if (!b) return;
+  if (ignorarClique) { ignorarClique = false; return; }  // foi toque longo (favoritar), não escolha
   escolhido = +b.dataset.id;
   document.querySelectorAll(".campeao.sel").forEach(x => x.classList.remove("sel"));
-  b.classList.add("sel");
+  document.querySelectorAll(`.campeao[data-id="${escolhido}"]`).forEach(x => x.classList.add("sel"));  // favorito aparece duas vezes
   atualizarConfirmar();
   api("/api/selecao/marcar", { campeao: escolhido });
 };
