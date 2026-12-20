@@ -88,6 +88,9 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
   -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .campeao img { -webkit-user-drag: none; pointer-events: none; }
 .campeao.fav::after { content: "★"; position: absolute; top: 0; right: 2px; font-size: 13px; color: var(--aviso); text-shadow: 0 0 3px #000; }
+.lanes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 10px; }
+.lanes button { font: inherit; font-size: 11px; font-weight: 600; background: var(--painel2); color: var(--suave); border: 1px solid var(--borda); border-radius: 8px; padding: 7px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lanes button.sel { background: var(--destaque); color: var(--destaque-txt); border-color: transparent; }
 .titulo-fav { grid-column: 1 / -1; margin: 4px 0 0; font-size: 11px; font-weight: 600; color: var(--suave); text-transform: uppercase; letter-spacing: .05em; }
 .titulo-fav:first-child { margin-top: 0; }
 #dica { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 30; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); padding: 8px 14px; border-radius: 99px; font-size: 13px; display: none; white-space: nowrap; }
@@ -326,6 +329,7 @@ nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; marg
       </div>
       <div class="cartao" id="escolha" hidden>
         <input type="search" id="busca" placeholder="Buscar campeão" autocomplete="off">
+        <div class="lanes" id="lanes"></div>
         <div class="campeoes" id="lista"></div>
       </div>
       <div class="cartao" id="aram" hidden>
@@ -706,7 +710,7 @@ function desenharSelecao() {
   if (cards.length) $("escolha").hidden = true;  // com cards, a lista completa não vale
   // a busca vale só para a vez atual: confirmar pelo PC ou o tempo acabar também a limpam
   if (a && campeoes && tipoLista !== a.tipo) {
-    tipoLista = a.tipo; escolhido = a.campeao || 0; $("busca").value = ""; desenharLista();
+    tipoLista = a.tipo; escolhido = a.campeao || 0; $("busca").value = ""; lane = laneInicial(); desenharLista();
     // o cliente só libera a lista de banidos quando os bans começam: busca de novo nessa hora
     if (a.tipo === "ban") atualizarCampeoes();
   }
@@ -720,11 +724,27 @@ async function atualizarCampeoes() {
 // favoritos: um conjunto para escolher (vale também para declarar) e outro para banir
 const tipoFav = () => tipoLista === "ban" ? "ban" : "pick";
 const favoritos = () => (campeoes && campeoes.favoritos && campeoes.favoritos[tipoFav()]) || [];
+// filtro por lane, como no cliente: na escolha começa na sua posição, no ban em Todas
+const LANES = [["", "Todas"], ["TOP", "Topo"], ["JUNGLE", "Selva"], ["MIDDLE", "Meio"], ["BOTTOM", "Atir."], ["UTILITY", "Sup."]];
+let lane = "";
+$("lanes").innerHTML = LANES.map(([v, n]) => `<button data-lane="${v}">${n}</button>`).join("");
+$("lanes").onclick = e => { const b = e.target.closest("button[data-lane]"); if (!b) return; lane = b.dataset.lane; desenharLista(); };
+function laneInicial() {
+  const eu = ((est.selecao && est.selecao.meu_time) || []).find(j => j.eu) || {};
+  return tipoLista === "ban" || !LANES.some(([v]) => v && v === eu.posicao) ? "" : eu.posicao;
+}
 function desenharLista() {
   if (!campeoes || !tipoLista) return;
   const permitidos = new Set((tipoLista === "ban" ? campeoes.baniveis : campeoes.escolhiveis) || campeoes.todos.filter(c => c.id < 1000).map(c => c.id));
   const termo = $("busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-  const lista = campeoes.todos.filter(c => permitidos.has(c.id) && c.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(termo));
+  // a busca procura em todas as lanes; sem busca, vale o filtro (sem dados de lane do cliente, mostra todos)
+  const lanes = campeoes.lanes || {};
+  const temLanes = Object.keys(lanes).length > 0;
+  $("lanes").hidden = !temLanes;
+  const filtro = termo || !temLanes ? "" : lane;
+  $("lanes").querySelectorAll("button").forEach(b => b.classList.toggle("sel", b.dataset.lane === filtro || (!!termo && !b.dataset.lane)));
+  const naLane = c => !filtro || (lanes[c.id] || []).includes(filtro);
+  const lista = campeoes.todos.filter(c => permitidos.has(c.id) && naLane(c) && c.nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(termo));
   const favs = new Set(favoritos());
   const botao = c => `<button class="campeao${c.id === escolhido ? " sel" : ""}${favs.has(c.id) ? " fav" : ""}" data-id="${c.id}"><img loading="lazy" src="${icone(c.id)}" alt=""><span>${esc(c.nome)}</span></button>`;
   // sem busca: os favoritos aparecem primeiro, na ordem em que foram marcados

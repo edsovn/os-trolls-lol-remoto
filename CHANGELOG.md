@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.2.2
+
+- Seleção: filtro por lane (Todas, Topo, Selva, Meio, Atirador, Suporte), com as lanes que o próprio cliente usa. Na escolha começa na sua posição; no ban, em Todas. A busca procura em todas as lanes.
+
 ## v1.2.1
 
 - Janela do PC: a tela não encolhe mais quando uma lista cresce e aparece a barra de rolagem (ex.: abrir os amigos offline).

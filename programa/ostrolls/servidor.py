@@ -772,7 +772,17 @@ class Handler(BaseHTTPRequestHandler):
             baniveis = [i for i in baniveis or [] if i > 0] or None
             favs = {"pick": [], "ban": []}
             favs.update(CONFIG.get("favoritos") or {})
+            # lanes de cada campeão: a mesma lista que o cliente usa no filtro por posição
+            with _trava_cache:
+                lanes = _cache.get("lanes")
+            if not lanes:
+                bruto = lcu.get("/lol-perks/v1/recommended-champion-positions") or {}
+                lanes = {int(k): v.get("recommendedPositions") or [] for k, v in bruto.items() if str(k).isdigit()}
+                if lanes:
+                    with _trava_cache:
+                        _cache["lanes"] = lanes
             return self._json(200, {
+                "lanes": lanes,
                 "todos": [{"id": i, "nome": n} for i, n in sorted(mapa.items(), key=lambda x: x[1])],
                 "escolhiveis": escolhiveis,
                 "baniveis": baniveis,
