@@ -133,8 +133,11 @@ def resumo_selecao():
     aliados = {m["cellId"] for m in s.get("myTeam", [])}
     minha_acao = None
     bans = {"aliados": [], "inimigos": []}
+    agindo = {}  # cellId -> "pick"/"ban" de quem está escolhendo ou banindo agora (os dois times)
     for grupo in s.get("actions", []):
         for a in grupo:
+            if a.get("isInProgress") and not a.get("completed") and a.get("type") in ("pick", "ban"):
+                agindo[a.get("actorCellId")] = a["type"]
             if a.get("type") == "ban" and a.get("completed") and a.get("championId"):
                 lado = "aliados" if a.get("actorCellId") in aliados else "inimigos"
                 bans[lado].append(a["championId"])
@@ -158,6 +161,8 @@ def resumo_selecao():
             # inimigo: só o que o cliente mostra (na ranqueada os nomes ficam ocultos)
             "nome": m.get("gameName") or (nome_jogador(m.get("puuid"), m.get("summonerId")) if aliado else ""),
             "eu": m.get("cellId") == eu,
+            # no planejamento ninguém escolhe de verdade: o cliente só marca o ban como em andamento
+            "agindo": agindo.get(m.get("cellId"), "") if (s.get("timer") or {}).get("phase") == "BAN_PICK" else "",
         } for m in lista]
 
     meu = next((m for m in s.get("myTeam", []) if m.get("cellId") == eu), {})
@@ -191,6 +196,8 @@ TIPOS_TROCA = {"campeao": "champion-swaps", "ordem": "pick-order-swaps", "posica
 def trocas_selecao(s, eu):
     """Trocas possíveis ou pendentes com aliados: [{tipo, id, cell, estado}]."""
     saida = []
+    # campeão já travado (championId só vem depois de confirmar; a intenção fica em championPickIntent)
+    travado = {m.get("cellId"): bool(m.get("championId")) for m in s.get("myTeam", [])}
     chaves_sessao = {"campeao": "trades", "ordem": "pickOrderSwaps", "posicao": "positionSwaps"}
     for tipo, rota in TIPOS_TROCA.items():
         lista = s.get(chaves_sessao[tipo])
@@ -199,6 +206,11 @@ def trocas_selecao(s, eu):
         for t in lista:
             estado_t = (t.get("state") or "").upper()
             if t.get("cellId") == eu or estado_t in ("", "INVALID", "BUSY"):
+                continue
+            # o cliente às vezes ainda lista como disponível o que não dá mais: ordem e posição só antes
+            # de qualquer um dos dois travar o campeão; troca de campeão só depois de os dois travarem
+            dois = (travado.get(eu, False), travado.get(t.get("cellId"), False))
+            if estado_t == "AVAILABLE" and (any(dois) if tipo in ("ordem", "posicao") else not all(dois)):
                 continue
             saida.append({"tipo": tipo, "id": t.get("id"), "cell": t.get("cellId"), "estado": estado_t})
     return saida

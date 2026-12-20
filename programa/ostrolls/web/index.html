@@ -68,6 +68,11 @@ select { font: inherit; background: var(--painel2); color: var(--texto); border:
 .aliados, .inimigos { min-width: 0; }
 .jogador { display: flex; align-items: center; gap: 8px; padding: 5px; border-radius: 8px; min-width: 0; }
 .jogador.eu { background: var(--painel2); outline: 1px solid var(--destaque); }
+.jogador.vez-pick { box-shadow: inset 0 0 0 2px var(--destaque); animation: pulsa 1.2s ease-in-out infinite; }
+.jogador.vez-ban { box-shadow: inset 0 0 0 2px var(--perigo); animation: pulsa 1.2s ease-in-out infinite; }
+@keyframes pulsa { 50% { background: var(--painel2); } }
+.jogador .agindo { font-size: 11px; font-weight: 700; }
+.jogador .agindo.pick { color: var(--destaque); } .jogador .agindo.ban { color: var(--perigo); }
 .jogador .nome { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icone { width: 38px; height: 38px; border-radius: 8px; background: var(--painel2); flex: none; object-fit: cover; }
 .icone.intencao { opacity: .45; }
@@ -671,8 +676,10 @@ async function carregarCampeoes() {
 function jogadorHtml(j) {
   const id = j.campeao || j.intencao;
   const pos = POS_NOME[j.posicao] || "";
-  return `<div class="jogador${j.eu ? " eu" : ""}"><img class="icone${!j.campeao && j.intencao ? " intencao" : ""}" src="${icone(id)}" alt="">
-    <div class="nome">${j.eu ? "Você" : esc(j.nome || pos || "—")}${pos && (j.eu || j.nome) ? `<div class="suave">${pos}</div>` : ""}</div></div>`;
+  // quem está escolhendo ou banindo agora fica destacado, nos dois times
+  const agindo = j.agindo ? `<div class="agindo ${j.agindo}">${j.agindo === "ban" ? "Banindo…" : "Escolhendo…"}</div>` : "";
+  return `<div class="jogador${j.eu ? " eu" : ""}${j.agindo ? " vez-" + j.agindo : ""}"><img class="icone${!j.campeao && j.intencao ? " intencao" : ""}" src="${icone(id)}" alt="">
+    <div class="nome">${j.eu ? "Você" : esc(j.nome || pos || "—")}${agindo || (pos && (j.eu || j.nome) ? `<div class="suave">${pos}</div>` : "")}</div></div>`;
 }
 let ordemCards = [];
 let prazoSelecao = 0;
