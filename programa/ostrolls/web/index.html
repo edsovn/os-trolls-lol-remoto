@@ -155,6 +155,9 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 .trocas-item .meio { flex: 1 1 150px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .trocas-item .acoes { display: flex; gap: 6px; flex: none; margin-left: auto; }
 .trocas-item .acoes button.bt { width: auto; padding: 8px 12px; font-size: 13px; }
+.trocas-item.aliado .meio { flex: 1 1 70px; }  /* nome curto ao lado dos botões; em tela estreita os botões descem */
+.trocas-item.aliado .meio b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trocas-item.aliado .acoes button.bt { padding: 8px 10px; }
 .icones { display: flex; flex-wrap: wrap; gap: 8px; }
 .icones button { background: none; border: 2px solid transparent; border-radius: 10px; padding: 0; width: 48px; height: 48px; }
 .icones button img { width: 100%; height: 100%; border-radius: 8px; display: block; }
@@ -838,24 +841,36 @@ function desenharTrocas() {
   const sel = est.selecao;
   const lista = (sel.trocas || []).filter(t => ["AVAILABLE", "SENT", "RECEIVED"].includes(t.estado));
   $("trocas").hidden = !lista.length;
-  lista.sort((a, b) => (b.estado === "RECEIVED") - (a.estado === "RECEIVED"));
-  $("trocas-lista").innerHTML = lista.map(t => {
+  // pedidos recebidos e enviados ficam em linhas próprias, no topo;
+  // as trocas disponíveis viram uma linha por aliado, com um botão para cada tipo
+  const pendentes = lista.filter(t => t.estado !== "AVAILABLE")
+    .sort((a, b) => (b.estado === "RECEIVED") - (a.estado === "RECEIVED"));
+  const ocupados = new Set(pendentes.map(t => t.cell));
+  const porAliado = new Map();
+  lista.filter(t => t.estado === "AVAILABLE" && !ocupados.has(t.cell)).forEach(t => {
+    if (!porAliado.has(t.cell)) porAliado.set(t.cell, []);
+    porAliado.get(t.cell).push(t);
+  });
+  const ORDEM_TIPO = { campeao: 0, posicao: 1, ordem: 2 };
+  const ROTULO = { campeao: "Campeão", posicao: "Posição", ordem: "Ordem" };
+  const html = pendentes.map(t => {
     const a = nomeAliado(t.cell);
     const dados = `data-tipo="${t.tipo}" data-id="${t.id}"`;
-    let texto, acoes;
-    if (t.estado === "RECEIVED") {
-      texto = `<b>${esc(a.nome)}</b> quer ${NOME_TROCA[t.tipo]}`;
-      acoes = `<button class="bt ruim" ${dados} data-acao="decline">Recusar</button><button class="bt prim" ${dados} data-acao="accept">Aceitar</button>`;
-    } else if (t.estado === "SENT") {
-      texto = `Pedido para ${NOME_TROCA[t.tipo]} com <b>${esc(a.nome)}</b>…`;
-      acoes = `<button class="bt" ${dados} data-acao="cancel">Cancelar</button>`;
-    } else {
-      texto = `${NOME_TROCA[t.tipo][0].toUpperCase() + NOME_TROCA[t.tipo].slice(1)} com <b>${esc(a.nome)}</b>`;
-      acoes = `<button class="bt" ${dados} data-acao="request">Pedir</button>`;
-    }
-    return `<div class="trocas-item${t.estado === "RECEIVED" ? " recebida" : ""}"><img src="${icone(a.campeao)}" alt="">
+    const recebida = t.estado === "RECEIVED";
+    const texto = recebida ? `<b>${esc(a.nome)}</b> quer ${NOME_TROCA[t.tipo]}` : `Pedido para ${NOME_TROCA[t.tipo]} com <b>${esc(a.nome)}</b>…`;
+    const acoes = recebida
+      ? `<button class="bt ruim" ${dados} data-acao="decline">Recusar</button><button class="bt prim" ${dados} data-acao="accept">Aceitar</button>`
+      : `<button class="bt" ${dados} data-acao="cancel">Cancelar</button>`;
+    return `<div class="trocas-item${recebida ? " recebida" : ""}"><img src="${icone(a.campeao)}" alt="">
       <div class="meio">${texto}</div><div class="acoes">${acoes}</div></div>`;
-  }).join("");
+  }).concat([...porAliado].map(([cell, ts]) => {
+    const a = nomeAliado(cell);
+    const botoes = ts.sort((x, y) => ORDEM_TIPO[x.tipo] - ORDEM_TIPO[y.tipo])
+      .map(t => `<button class="bt" data-tipo="${t.tipo}" data-id="${t.id}" data-acao="request">${ROTULO[t.tipo]}</button>`).join("");
+    return `<div class="trocas-item aliado"><img src="${icone(a.campeao)}" alt="">
+      <div class="meio"><b>${esc(a.nome)}</b><div class="suave">Trocar</div></div><div class="acoes">${botoes}</div></div>`;
+  })).join("");
+  $("trocas-lista").innerHTML = html;
 }
 $("trocas-lista").onclick = e => {
   const b = e.target.closest("button[data-acao]"); if (!b) return;

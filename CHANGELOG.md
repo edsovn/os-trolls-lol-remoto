@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.2.3
+
+- Seleção: as trocas ficaram uma linha por aliado, com os botões Campeão, Posição e Ordem (antes era uma linha para cada tipo de troca). Pedidos recebidos e enviados continuam em destaque no topo.
+
 ## v1.2.2
 
 - Seleção: filtro por lane (Todas, Topo, Selva, Meio, Atirador, Suporte), com as lanes que o próprio cliente usa. Na escolha começa na sua posição; no ban, em Todas. A busca procura em todas as lanes.
