@@ -338,6 +338,17 @@ def convites_recebidos():
     return saida
 
 
+# quem está na fila, na seleção ou jogando não entra em sala agora (o cliente também deixa apagado)
+OCUPADOS = ("inGame", "championSelect", "inQueue", "spectating")
+
+
+def pode_convidar(f):
+    lol = f.get("lol") or {}
+    return (f.get("availability") not in ("mobile", "offline", None)
+            and f.get("product") in ("league_of_legends", "teamfighttactics")
+            and bool(f.get("summonerId")) and lol.get("gameStatus") not in OCUPADOS)
+
+
 def social():
     """Aba Amigos: amigos com o que estão fazendo, grupos, mensagens não lidas e pedidos de amizade."""
     amigos_lcu = lcu.get("/lol-chat/v1/friends")
@@ -373,7 +384,7 @@ def social():
             "grupo": f.get("displayGroupId", f.get("groupId", 0)),
             "sala": grupo_sala,
             "nao_lidas": nao_lidas.get(f.get("pid") or f.get("id"), 0),
-            "pode_convidar": no_lol and bool(f.get("summonerId")),
+            "pode_convidar": pode_convidar(f),
         })
     grupos = [{"id": g.get("id"), "nome": "Geral" if (g.get("name") or "").startswith("**") else g.get("name") or "",
                "ordem": g.get("priority") or 0} for g in lcu.get("/lol-chat/v1/friend-groups") or []]
@@ -743,8 +754,7 @@ class Handler(BaseHTTPRequestHandler):
                                "disponivel": f.get("availability"), "produto": f.get("productName") or "",
                                "no_lol": f.get("product") == "league_of_legends",
                                # só entra em sala do LoL quem está no cliente do LoL/TFT (não no celular nem no VALORANT)
-                               "pode": f.get("availability") != "mobile"
-                                       and f.get("product") in ("league_of_legends", "teamfighttactics"),
+                               "pode": pode_convidar(f),
                                "status": lol.get("gameStatus") or ""})
             # no celular (app da Riot) não dá para entrar em sala; esses vão para o fim
             amigos.sort(key=lambda a: (not a["pode"], not a["no_lol"], a["disponivel"] != "chat", a["nome"].lower()))

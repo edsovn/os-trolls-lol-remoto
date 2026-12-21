@@ -521,7 +521,7 @@ function desenharAmigos() {
       <img src="${asset(`/lol-game-data/assets/v1/profile-icons/${a.icone}.jpg`)}" alt="">
       <div class="meio"><div><b>${esc(a.nome)}</b><span class="suave">#${esc(a.tag)}</span></div>
         <div class="suave"><span class="ponto st-${esc(a.disponivel)}"></span>${esc(a.disponivel === "mobile" ? "No celular" : a.no_lol ? (STATUS_AMIGO[a.status] || "No LoL") : (a.produto || "Online"))}</div></div>
-      <button class="bt" data-id="${a.id}"${a.pode ? "" : " disabled"}>Convidar</button></div>`).join("") || '<div class="suave">Nenhum amigo online.</div>';
+      ${a.pode ? `<button class="bt" data-id="${a.id}">Convidar</button>` : ""}</div>`).join("") || '<div class="suave">Nenhum amigo online.</div>';
 }
 $("amigos-lista").onclick = async e => {
   const b = e.target.closest("button[data-id]"); if (!b) return;

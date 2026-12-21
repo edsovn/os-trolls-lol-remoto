@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.2.5
+
+- Convidar não aparece mais para quem está em partida, na seleção, na fila ou assistindo (na sala e na aba Amigos).
+
 ## v1.2.4
 
 - Seleção: quem está escolhendo ou banindo agora fica destacado nos dois times ("Escolhendo…" / "Banindo…").
