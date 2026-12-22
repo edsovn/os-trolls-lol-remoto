@@ -1,5 +1,10 @@
 # Novidades
 
+## v1.2.6
+
+- Seleção: no começo dos bans, se o cliente ainda não liberou a lista de quem pode ser banido, o programa busca de novo por alguns segundos (antes a lista podia mostrar campeões que o cliente recusa).
+- Quando o cliente recusa escolher ou banir, o motivo fica anotado no erros.log, e erros da tela do celular também.
+
 ## v1.2.5
 
 - Convidar não aparece mais para quem está em partida, na seleção, na fila ou assistindo (na sala e na aba Amigos).

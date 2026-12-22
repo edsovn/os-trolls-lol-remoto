@@ -727,10 +727,21 @@ function desenharSelecao() {
   if (!a && tipoLista) { tipoLista = null; $("busca").value = ""; }
   atualizarConfirmar();
 }
-async function atualizarCampeoes() {
+async function atualizarCampeoes(tentativa = 0) {
   const d = await fetch("/api/campeoes").then(r => r.ok ? r.json() : null).catch(() => null);
   if (d) { campeoes = d; desenharLista(); }
+  // no começo dos bans o cliente às vezes ainda não liberou a lista de quem pode ser banido:
+  // sem ela a tela mostraria campeões que o cliente recusa; tenta de novo por alguns segundos
+  if (tipoLista === "ban" && !(d && d.baniveis) && tentativa < 6) setTimeout(() => atualizarCampeoes(tentativa + 1), 1500);
 }
+// erro de JavaScript na tela vai para o erros.log do PC (sem isso uma falha no celular não deixa rastro)
+let errosEnviados = 0;
+function enviarErroTela(texto) {
+  if (errosEnviados++ > 20) return;
+  fetch("/api/erro-tela", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ erro: texto }) }).catch(() => {});
+}
+window.addEventListener("error", e => enviarErroTela(`${e.message} (linha ${e.lineno})`));
+window.addEventListener("unhandledrejection", e => enviarErroTela("promessa: " + (e.reason && e.reason.stack || e.reason)));
 // favoritos: um conjunto para escolher (vale também para declarar) e outro para banir
 const tipoFav = () => tipoLista === "ban" ? "ban" : "pick";
 const favoritos = () => (campeoes && campeoes.favoritos && campeoes.favoritos[tipoFav()]) || [];
