@@ -14,7 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, urlparse
 
-from .config import ARQ_LOG, CONFIG, PASTA_DADOS, PASTA_WEB, salvar_config
+from .config import CONFIG, PASTA_WEB, salvar_config
 from .lcu import lcu
 
 ARQ_PAGINA = os.path.join(PASTA_WEB, "index.html")
@@ -482,32 +482,7 @@ def jogo_em_andamento():
     return {"comecou": any(e.get("EventName") == "GameStart" for e in eventos), "tempo": tempo}
 
 
-def anotar(texto):
-    """Linha no erros.log (falhas que não são exceção: o cliente recusou uma ação, erro na tela do celular)."""
-    try:
-        os.makedirs(PASTA_DADOS, exist_ok=True)
-        if os.path.exists(ARQ_LOG) and os.path.getsize(ARQ_LOG) > 512 * 1024:
-            os.replace(ARQ_LOG, ARQ_LOG + ".antigo")  # não deixa crescer sem fim
-        with open(ARQ_LOG, "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + texto + "\n")
-    except OSError:
-        pass
-
-
 def acao_selecao(campeao, confirmar):
-    st, d = _acao_selecao(campeao, confirmar)
-    if st != 200:
-        # guarda o motivo: sem isso, uma falha na hora do ban não deixa rastro nenhum
-        s = lcu.get("/lol-champ-select/v1/session") or {}
-        eu = s.get("localPlayerCellId")
-        minhas = [(a.get("id"), a.get("type"), a.get("isInProgress"), a.get("completed"), a.get("championId"))
-                  for g in s.get("actions") or [] for a in g if a.get("actorCellId") == eu]
-        anotar(f"seleção: {'confirmar' if confirmar else 'marcar'} campeão {campeao} falhou ({st}): "
-               f"{json.dumps(d, ensure_ascii=False)[:300]} | fase {(s.get('timer') or {}).get('phase')} | minhas ações {minhas}")
-    return st, d
-
-
-def _acao_selecao(campeao, confirmar):
     sel = resumo_selecao()
     if not sel or not sel["minha_acao"]:
         return 409, {"erro": "Não é sua vez de escolher ou banir."}
@@ -1020,10 +995,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"erro": "Sem chat da seleção agora."})
             return repassa("POST", f"/lol-chat/v1/conversations/{quote(cid, safe='')}/messages",
                            {"body": texto, "type": "chat"})
-        if rota == "/api/erro-tela":
-            # erro de JavaScript na tela do celular: vai para o erros.log do PC
-            anotar("tela: " + str(c.get("erro", ""))[:500].replace("\n", " "))
-            return self._json(200, {"ok": True})
         if rota in ("/api/selecao/marcar", "/api/selecao/confirmar"):
             try:
                 campeao = int(c.get("campeao", 0))

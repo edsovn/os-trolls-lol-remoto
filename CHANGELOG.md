@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.2.7
+
+- Removido o registro de falhas da seleção e da tela do celular que entrou na 1.2.6.
+
 ## v1.2.6
 
 - Seleção: no começo dos bans, se o cliente ainda não liberou a lista de quem pode ser banido, o programa busca de novo por alguns segundos (antes a lista podia mostrar campeões que o cliente recusa).
