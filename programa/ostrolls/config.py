@@ -12,7 +12,6 @@ VERSAO = "1.0.7"
 PASTA_DADOS = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), NOME)
 ARQ_CONFIG = os.path.join(PASTA_DADOS, "config.json")
 ARQ_BACKUP = ARQ_CONFIG + ".bak"  # cópia do último config bom
-ARQ_LOG = os.path.join(PASTA_DADOS, "erros.log")
 
 # dentro do .exe (PyInstaller) os arquivos da página ficam na pasta temporária do executável
 _BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))

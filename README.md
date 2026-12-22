@@ -101,7 +101,7 @@ O código mudou (alguém clicou em Trocar código). Leia o QR code de novo.
 Feche e abra o cliente do LoL. Se continuar, abra uma issue com a pasta onde o LoL está instalado.
 
 **Encontrou um erro?** [Abra uma issue](https://github.com/edsovn/os-trolls-lol-remoto/issues) ou chame no
-[Discord dos Trolls](https://discord.gg/HTXQxzE79S) contando o que aconteceu. O registro de erros do programa fica em `%APPDATA%\Os Trolls - LoL Remoto\erros.log`.
+[Discord dos Trolls](https://discord.gg/HTXQxzE79S) contando o que aconteceu.
 
 ## Para quem quer mexer no código
 

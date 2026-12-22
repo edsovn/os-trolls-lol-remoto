@@ -14,11 +14,10 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-from .config import ARQ_LOG, CONFIG, NOME, PASTA_DADOS
+from .config import CONFIG, NOME, PASTA_DADOS
 from .lcu import abrir_lol, lcu
 from . import atualizacao, inicializacao, instalacao, servidor
 
@@ -36,21 +35,17 @@ class Servidor(ThreadingHTTPServer):
         super().server_bind()
 
     def handle_error(self, request, client_address):
-        # celular que fecha a conexão no meio é normal; o resto vai para o erros.log
-        tipo = sys.exc_info()[0]
-        if tipo and issubclass(tipo, (ConnectionError, TimeoutError)):
-            return
-        registrar_erro(f"erro atendendo {client_address[0]}")
-
-
-def registrar_erro(titulo):
-    try:
-        os.makedirs(PASTA_DADOS, exist_ok=True)
-        with open(ARQ_LOG, "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + titulo + "\n")
-            traceback.print_exc(file=f)
-    except OSError:
+        # erro ao atender um pedido só derruba aquele pedido; nada é gravado no PC do usuário
         pass
+
+
+def apagar_log_antigo():
+    """Versões até a 1.2.7 gravavam erros.log na pasta de dados: apaga o que ficou."""
+    for nome in ("erros.log", "erros.log.antigo"):
+        try:
+            os.remove(os.path.join(PASTA_DADOS, nome))
+        except OSError:
+            pass
 
 
 def ip_da_rede():
@@ -190,6 +185,7 @@ def main():
     if args.atualizado:
         instalacao.atualizar_registro()
     atualizacao.limpar_antigo()
+    apagar_log_antigo()
     inicializacao.corrigir()
 
     try:
@@ -210,11 +206,7 @@ def main():
     interface = Interface(f"http://{ip_da_rede()}:{porta}", ao_sair=srv.shutdown, iniciar_oculto=args.oculto)
     servidor.ao_pedir_janela = interface.mostrar
     threading.Thread(target=vigiar_lol, args=(interface, args.fechar_com_lol), daemon=True).start()
-    try:
-        interface.rodar()
-    except Exception:
-        registrar_erro("erro na janela")
-        raise
+    interface.rodar()
 
 
 if __name__ == "__main__":

@@ -1,5 +1,9 @@
 # Novidades
 
+## v1.2.8
+
+- O programa não grava mais nenhum registro de erros no PC (o erros.log foi removido e o que existia é apagado ao abrir).
+
 ## v1.2.7
 
 - Removido o registro de falhas da seleção e da tela do celular que entrou na 1.2.6.
