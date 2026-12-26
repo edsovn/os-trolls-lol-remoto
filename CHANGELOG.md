@@ -1,6 +1,17 @@
 # Novidades
 
-## v1.2.8
+## v1.2.9
+
+- Seleção: o último campeão banido e o último escolhido ficam guardados no topo da lista ("Último ban" / "Última escolha"), a um toque, sem marcar sozinhos (ARAM e Todos Aleatórios não contam).
+- Seleção: os favoritos de rota marcados no próprio cliente do LoL (a estrela) aparecem no topo da lista, de acordo com a rota filtrada.
+- Seleção: campeões banidos ou já escolhidos não aparecem mais na lista de escolha (antes dava para marcar e o cliente recusava sem avisar).
+- Quem usa a opção do cliente "Fechar o cliente durante a partida": o programa não se fecha mais no meio do jogo e o celular continua mostrando a partida e o placar ao vivo.
+- O aviso de versão nova não abre a janela por cima do jogo: espera a seleção ou a partida acabar.
+- Desinstalar agora fecha o programa aberto antes e apaga a pasta de verdade (antes ela podia ficar para trás).
+- O QR code acompanha o IP do PC (antes, aberto com o Windows antes de a rede conectar, mostrava um endereço que o celular não alcança).
+- Campeão novo depois de atualização do LoL aparece sem precisar reabrir o programa.
+- Sala personalizada mostra as vagas certas (10, não 14) e uma posição só, como no cliente.
+- A tela do celular não volta para um estado antigo quando o PC demora a responder.
 
 - O programa não grava mais nenhum registro de erros no PC (o erros.log foi removido e o que existia é apagado ao abrir).
 

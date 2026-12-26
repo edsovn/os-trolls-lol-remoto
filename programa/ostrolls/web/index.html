@@ -137,6 +137,7 @@ input[type=search] { font: inherit; width: 100%; background: var(--painel2); col
 #filas-troca button.bt.prim:disabled { opacity: 1; }  /* modo atual: destacado, não apagado */
 #posicoes { display: block; margin-bottom: 10px; }
 .pos-atual { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pos-atual:has(button[hidden]) { grid-template-columns: 1fr; }
 .pos-atual button { font: inherit; text-align: left; background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; }
 .pos-atual button small { display: block; font-size: 11px; color: var(--suave); }
 .pos-atual button b { font-size: 15px; }
@@ -315,7 +316,7 @@ nav button .badge { display: inline-block; min-width: 18px; padding: 0 5px; marg
     </div>
     <div class="cartao">
       <div class="linha">
-        <div><strong>Avisar quando a partida começar</strong><div class="suave">Vibra e notifica quando acaba o carregamento e o jogo começa de verdade.</div></div>
+        <div><strong>Avisar quando a partida começar</strong><div class="suave">Vibra e apita quando acaba o carregamento e o jogo começa de verdade.</div></div>
         <label class="chave"><input type="checkbox" id="avisar-inicio"><span></span></label>
       </div>
     </div>
@@ -631,8 +632,10 @@ function desenharFila() {
       const slot = +b.dataset.slot;
       b.querySelector("b").textContent = POS_NOME[l.posicoes[slot]] || "—";
       b.classList.toggle("aberto", posAberta === slot);
-      // com Preencher na principal, o cliente não usa secundária
+      // com Preencher na principal, o cliente não usa secundária; na personalizada só há uma posição
       b.disabled = slot === 1 && l.posicoes[0] === "FILL";
+      b.hidden = slot === 1 && l.personalizada;
+      if (slot === 0) b.querySelector("small").textContent = l.personalizada ? "Posição" : "Principal";
     });
     if (posAberta === 1 && l.posicoes[0] === "FILL") posAberta = null;
     $("pos-opcoes").hidden = posAberta === null;
@@ -725,6 +728,13 @@ function desenharSelecao() {
     if (a.tipo === "ban") atualizarCampeoes();
   }
   if (!a && tipoLista) { tipoLista = null; $("busca").value = ""; }
+  // alguém baniu ou travou um campeão durante a sua vez: some da lista (e da escolha, se era o marcado)
+  const chaveIndisp = (s.indisponiveis || []).join(",");
+  if (chaveIndisp !== desenharSelecao.indisp) {
+    desenharSelecao.indisp = chaveIndisp;
+    if (escolhido && (s.indisponiveis || []).includes(escolhido) && a && a.tipo !== "intencao") escolhido = 0;
+    if (tipoLista) desenharLista();
+  }
   atualizarConfirmar();
 }
 async function atualizarCampeoes(tentativa = 0) {
@@ -746,9 +756,15 @@ function laneInicial() {
   const eu = ((est.selecao && est.selecao.meu_time) || []).find(j => j.eu) || {};
   return tipoLista === "ban" || !LANES.some(([v]) => v && v === eu.posicao) ? "" : eu.posicao;
 }
+function permitidosAgora() {
+  const permitidos = new Set((tipoLista === "ban" ? campeoes.baniveis : campeoes.escolhiveis) || campeoes.todos.filter(c => c.id < 1000).map(c => c.id));
+  // banidos e já escolhidos: o cliente ainda os manda como escolhíveis, mas recusa
+  ((est.selecao && est.selecao.indisponiveis) || []).forEach(id => permitidos.delete(id));
+  return permitidos;
+}
 function desenharLista() {
   if (!campeoes || !tipoLista) return;
-  const permitidos = new Set((tipoLista === "ban" ? campeoes.baniveis : campeoes.escolhiveis) || campeoes.todos.filter(c => c.id < 1000).map(c => c.id));
+  const permitidos = permitidosAgora();
   const termo = $("busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   // a busca procura em todas as lanes; sem busca, vale o filtro (sem dados de lane do cliente, mostra todos)
   const lanes = campeoes.lanes || {};
@@ -762,8 +778,22 @@ function desenharLista() {
   const botao = c => `<button class="campeao${c.id === escolhido ? " sel" : ""}${favs.has(c.id) ? " fav" : ""}" data-id="${c.id}"><img loading="lazy" src="${icone(c.id)}" alt=""><span>${esc(c.nome)}</span></button>`;
   // sem busca: os favoritos aparecem primeiro, na ordem em que foram marcados
   const doTopo = termo ? [] : favoritos().map(id => lista.find(c => c.id === id)).filter(Boolean);
-  const topo = doTopo.length ? `<h3 class="titulo-fav">${tipoLista === "ban" ? "Bans favoritos" : "Favoritos"}</h3>${doTopo.map(botao).join("")}<h3 class="titulo-fav">Todos</h3>`
-    : termo ? "" : `<div class="suave" style="grid-column:1/-1">Segure um campeão para ${tipoLista === "ban" ? "pôr nos bans favoritos" : "favoritar"}.</div>`;
+  // o último ban / a última escolha (mono ban, mono campeão) ficam guardados no topo, sem marcar sozinhos
+  const idUltimo = ((campeoes.ultimos || {})[tipoFav()]) || 0;
+  // favorito vale em qualquer filtro de rota (como no cliente): procura em todos os permitidos
+  const acha = id => campeoes.todos.find(c => c.id === id && permitidos.has(c.id));
+  const ultimo = termo ? null : acha(idUltimo);
+  let blocoUltimo = ultimo ? `<h3 class="titulo-fav">${tipoLista === "ban" ? "Último ban" : "Última escolha"}</h3>${botao(ultimo)}` : "";
+  // favoritos de rota marcados no próprio cliente (estrela): os da rota filtrada, ou de todas em "Todas"
+  if (!termo && tipoLista !== "ban") {
+    const fr = campeoes.favoritos_rota || {};
+    const ids = [...new Set(filtro ? (fr[filtro] || []) : Object.values(fr).flat())];
+    const daRota = ids.map(acha).filter(Boolean);
+    if (daRota.length) blocoUltimo += `<h3 class="titulo-fav">${filtro ? "Favoritos da rota (LoL)" : "Favoritos de rota (LoL)"}</h3>${daRota.map(botao).join("")}`;
+  }
+  const topo = doTopo.length ? `${blocoUltimo}<h3 class="titulo-fav">${tipoLista === "ban" ? "Bans favoritos" : "Favoritos"}</h3>${doTopo.map(botao).join("")}<h3 class="titulo-fav">Todos</h3>`
+    : termo ? "" : blocoUltimo + (blocoUltimo ? '<h3 class="titulo-fav">Todos</h3>' : "")
+      + `<div class="suave" style="grid-column:1/-1">Segure um campeão para ${tipoLista === "ban" ? "pôr nos bans favoritos" : "favoritar"}.</div>`;
   $("lista").innerHTML = topo
     + (lista.map(botao).join("") || `<div class="vazio">Nenhum campeão.</div>`);
 }
@@ -1246,9 +1276,14 @@ $("conversa-form").onsubmit = async e => {
   if (await api("/api/conversa", { id: conversaPid, texto })) { $("conversa-texto").value = ""; cicloConversa(true); }
 };
 
+// cada pedido leva um número: resposta que chega atrasada (PC lento) não passa por cima de uma mais nova
+let cicloPedido = 0, cicloAplicado = 0;
 async function ciclo() {
   let recusado = false;
+  const meu = ++cicloPedido;
   const d = await fetch("/api/estado").then(r => { recusado = r.status === 403; return r.ok ? r.json() : null; }).catch(() => null);
+  if (meu < cicloAplicado) return;
+  cicloAplicado = meu;
   if (!d) {
     $("status").textContent = recusado ? "sem acesso" : "PC offline"; $("status").className = "pilula off";
     if (recusado) aviso("Acesso recusado. Leia de novo o QR code do programa no PC (mesmo Wi-Fi).");
@@ -1263,7 +1298,7 @@ async function ciclo() {
     if (!social) $("social").innerHTML = '<div class="suave">Abra o LoL no PC para ver seus amigos.</div>';
     return;
   }
-  $("conta").textContent = d.conta;
+  $("conta").textContent = d.conta || "Os Trolls";  // cliente fechado durante a partida: sem a conta
   $("status").textContent = d.fase === "InProgress" && d.jogo
     ? (d.jogo.comecou ? "Em partida " + mmss(d.jogo.tempo) : "Carregando") : (FASES[d.fase] || d.fase);
   avisarInicio(d);

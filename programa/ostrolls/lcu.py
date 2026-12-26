@@ -98,6 +98,7 @@ class LCU:
         self.base = None
         self.auth = None
         self.pasta = None
+        self.geracao = 0  # muda a cada cliente aberto (senha nova no lockfile)
         self.ctx = ssl.create_default_context()
         self.ctx.check_hostname = False
         self.ctx.verify_mode = ssl.CERT_NONE  # certificado próprio da Riot, só 127.0.0.1
@@ -110,8 +111,11 @@ class LCU:
             except (OSError, ValueError):
                 continue
             self.pasta = pasta
+            auth = "Basic " + base64.b64encode(f"riot:{senha}".encode()).decode()
+            if auth != self.auth:
+                self.geracao += 1  # cliente novo (reaberto, atualizado ou outra conta): os caches valem menos
             self.base = f"{proto}://127.0.0.1:{porta}"
-            self.auth = "Basic " + base64.b64encode(f"riot:{senha}".encode()).decode()
+            self.auth = auth
             return True
         self.base = None
         return False
@@ -132,7 +136,10 @@ class LCU:
                     conteudo = resp.read()
                     if bruto:
                         return resp.status, conteudo
-                    return resp.status, json.loads(conteudo) if conteudo else None
+                    try:
+                        return resp.status, json.loads(conteudo) if conteudo else None
+                    except ValueError:
+                        return resp.status, None
             except urllib.error.HTTPError as e:
                 try:
                     return e.code, json.loads(e.read() or b"null")
@@ -148,6 +155,15 @@ class LCU:
 
     def aberto(self):
         return self.get("/lol-gameflow/v1/gameflow-phase") is not None
+
+
+def jogo_aberto():
+    """A partida (League of Legends.exe) está rodando? Com a opção do cliente "Fechar o cliente durante a
+    partida", o LeagueClientUx some enquanto se joga e volta no fim."""
+    import subprocess
+    saida = subprocess.run(["tasklist", "/FI", "IMAGENAME eq League of Legends.exe", "/NH"], capture_output=True,
+                           text=True, errors="replace", creationflags=subprocess.CREATE_NO_WINDOW).stdout or ""
+    return "league of legends.exe" in saida.lower()
 
 
 lcu = LCU()

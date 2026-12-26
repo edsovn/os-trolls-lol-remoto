@@ -140,7 +140,9 @@ def ambiente_limpo():
 
 
 def reabrir(caminho):
-    subprocess.Popen([caminho, "--atualizado"], cwd=os.path.dirname(caminho), env=ambiente_limpo())
+    # quem abriu com --fechar-com-lol (ex.: atalho que abre o LoL junto) continua assim depois de atualizar
+    manter = [a for a in sys.argv[1:] if a == "--fechar-com-lol"]
+    subprocess.Popen([caminho, "--atualizado"] + manter, cwd=os.path.dirname(caminho), env=ambiente_limpo())
 
 
 def limpar_antigo():

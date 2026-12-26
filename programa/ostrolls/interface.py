@@ -20,7 +20,7 @@ from PIL import Image
 
 from . import atualizacao, inicializacao
 from .config import CONFIG, ICONE, NOME, PASTA_DADOS, VERSAO, salvar_config
-from .lcu import lcu
+from .lcu import jogo_aberto, lcu
 
 LINKS = {"github": "https://github.com/edsovn/os-trolls-lol-remoto", "discord": "https://discord.gg/HTXQxzE79S"}
 TAMANHO_PADRAO = (420, 760)
@@ -29,6 +29,13 @@ TAMANHO_PADRAO = (420, 760)
 def _ponto_visivel(x, y):
     """O ponto está dentro de algum monitor ligado agora? (monitor desligado = volta para a tela principal)"""
     return bool(ctypes.windll.user32.MonitorFromPoint(wt.POINT(int(x), int(y)), 0))  # 0 = MONITOR_DEFAULTTONULL
+
+
+FASES_JOGANDO = ("ReadyCheck", "ChampSelect", "GameStart", "InProgress", "Reconnect")
+
+
+def _jogando():
+    return lcu.get("/lol-gameflow/v1/gameflow-phase") in FASES_JOGANDO or jogo_aberto()
 
 
 def _qr_svg(texto):
@@ -47,6 +54,9 @@ class Api:
 
     def estado(self):
         i = self._i
+        if i.ip_atual:
+            # o IP pode mudar (programa aberto com o Windows antes de a rede conectar, roteador deu outro IP)
+            i.endereco_base = f"http://{i.ip_atual()}:{i.porta}"
         link = i.endereco_completo()
         return {
             "versao": VERSAO,
@@ -118,8 +128,9 @@ class Api:
 
 
 class Interface:
-    def __init__(self, endereco_base, ao_sair, iniciar_oculto=False):
+    def __init__(self, endereco_base, ao_sair, iniciar_oculto=False, ip_atual=None):
         self.endereco_base = endereco_base  # http://ip:porta
+        self.ip_atual = ip_atual  # função que dá o IP de agora na rede de casa
         self.porta = int(endereco_base.rsplit(":", 1)[1])
         self.ao_sair = ao_sair
         self.lol_aberto = False
@@ -236,8 +247,13 @@ class Interface:
         self._info_atualizacao = info
         self.oferta = {"versao": info["versao"], "atual": VERSAO, "notas": info["notas"][:1500],
                        "progresso": None, "erro": ""}
-        self.mostrar()
         self._painel_atualizar()
+        # trazer a janela para a frente no meio da seleção ou da partida tiraria o jogador do jogo:
+        # o aviso espera ele sair (fica na janela, para quem abrir antes)
+        while not self.saindo and self.oferta and _jogando():
+            time.sleep(10)
+        if not self.saindo and self.oferta and not self.atualizando:
+            self.mostrar()
 
     def instalar_atualizacao(self):
         if self.atualizando or not self.oferta:

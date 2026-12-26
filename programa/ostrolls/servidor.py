@@ -29,7 +29,24 @@ ESTATICOS = {
 }
 _cache = {"campeoes": None, "icones": {}, "filas": None, "assets": {}, "perks": None, "nomes": {}}
 _trava_cache = threading.Lock()
+_geracao_cache = [None]
 ao_pedir_janela = None  # a interface registra aqui a função que mostra a janela
+ao_pedir_saida = None  # e aqui a que fecha o programa (pedido da desinstalação)
+LIMITE_ASSETS = 40 * 1024 * 1024  # imagens guardadas na memória (skins, ícones, itens)
+
+
+def validar_cache():
+    """Cliente reaberto (atualização com campeão novo, outra conta): esquece o que veio do cliente anterior.
+    O resultado da última partida fica."""
+    if _geracao_cache[0] == lcu.geracao:
+        return
+    with _trava_cache:
+        _geracao_cache[0] = lcu.geracao
+        for chave in ("campeoes", "filas", "perks", "lanes", "itens", "alias"):
+            _cache[chave] = None
+        for chave in ("icones", "assets", "nomes"):
+            _cache[chave] = {}
+        _cache["bytes_assets"] = 0
 
 POSICOES = {"TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "FILL", "UNSELECTED"}
 PERSONALIZADA = 3100
@@ -134,8 +151,13 @@ def resumo_selecao():
     minha_acao = None
     bans = {"aliados": [], "inimigos": []}
     agindo = {}  # cellId -> "pick"/"ban" de quem está escolhendo ou banindo agora (os dois times)
+    # banidos e já escolhidos: o cliente continua mandando esses em pickable-champion-ids, mas recusa
+    # (calado) marcar um deles; a lista do celular os tira
+    indisponiveis = set()
     for grupo in s.get("actions", []):
         for a in grupo:
+            if a.get("completed") and a.get("type") in ("pick", "ban") and (a.get("championId") or 0) > 0:
+                indisponiveis.add(a["championId"])
             if a.get("isInProgress") and not a.get("completed") and a.get("type") in ("pick", "ban"):
                 agindo[a.get("actorCellId")] = a["type"]
             if a.get("type") == "ban" and a.get("completed") and a.get("championId"):
@@ -165,6 +187,7 @@ def resumo_selecao():
             "agindo": agindo.get(m.get("cellId"), "") if (s.get("timer") or {}).get("phase") == "BAN_PICK" else "",
         } for m in lista]
 
+    guardar_ultimos(s, eu)
     meu = next((m for m in s.get("myTeam", []) if m.get("cellId") == eu), {})
     bench = s.get("benchChampions")
     if bench is None:
@@ -176,6 +199,8 @@ def resumo_selecao():
         "meu_time": time_(s.get("myTeam", []), True),
         "time_inimigo": time_(s.get("theirTeam", []), False),
         "bans": bans,
+        "indisponiveis": sorted(indisponiveis | {m.get("championId") for m in s.get("myTeam", []) + s.get("theirTeam", [])
+                                                 if (m.get("championId") or 0) > 0 and m.get("cellId") != eu}),
         "feiticos": [meu.get("spell1Id") or 0, meu.get("spell2Id") or 0],
         "skin": meu.get("selectedSkinId") or 0,
         "pode_skin": s.get("allowSkinSelection", True) and bool(meu.get("championId")),
@@ -188,6 +213,39 @@ def resumo_selecao():
         if s.get("allowSubsetChampionPicks") else [],
         "trocas": trocas_selecao(s, eu),
     }
+
+
+def guardar_ultimos(s, eu):
+    """Lembra o último ban e a última escolha confirmados (pelo celular ou no próprio cliente): na próxima
+    seleção eles já vêm marcados. ARAM e Todos Aleatórios ficam de fora (o campeão é sorteado)."""
+    if s.get("benchEnabled") or s.get("allowRerolling") or s.get("allowSubsetChampionPicks"):
+        return
+    ultimos = dict(CONFIG.get("ultimos") or {})
+    mudou = False
+    for grupo in s.get("actions", []):
+        for a in grupo:
+            if (a.get("actorCellId") == eu and a.get("completed") and a.get("type") in ("pick", "ban")
+                    and (a.get("championId") or 0) > 0 and ultimos.get(a["type"]) != a["championId"]):
+                ultimos[a["type"]] = a["championId"]
+                mudou = True
+    if mudou:
+        CONFIG["ultimos"] = ultimos
+        salvar_config(CONFIG)
+
+
+ROTAS_CLIENTE = {"top": "TOP", "jungle": "JUNGLE", "middle": "MIDDLE", "mid": "MIDDLE", "bottom": "BOTTOM",
+                 "bot": "BOTTOM", "adc": "BOTTOM", "support": "UTILITY", "utility": "UTILITY"}
+
+
+def favoritos_rota():
+    """Favoritos por rota que o jogador marcou no próprio cliente (estrela na seleção): {"JUNGLE": [234], ...}."""
+    dados = (lcu.get("/lol-settings/v2/account/LCUPreferences/lol-champ-select") or {}).get("data") or {}
+    saida = {}
+    for rota, ids in (dados.get("favorites") or {}).items():
+        pos = ROTAS_CLIENTE.get(str(rota).lower())
+        if pos and isinstance(ids, list):
+            saida.setdefault(pos, []).extend(i for i in ids if isinstance(i, int) and i > 0)
+    return saida
 
 
 TIPOS_TROCA = {"campeao": "champion-swaps", "ordem": "pick-order-swaps", "posicao": "position-swaps"}
@@ -417,6 +475,12 @@ def conversa_amigo(pid):
 def estado():
     fase = lcu.get("/lol-gameflow/v1/gameflow-phase")
     if fase is None:
+        # cliente com "Fechar o cliente durante a partida": ele some enquanto se joga, mas a partida responde
+        jogo = jogo_em_andamento()
+        if jogo["rodando"]:
+            return {"conectado": True, "sem_cliente": True, "conta": "", "fase": "InProgress", "jogo": jogo,
+                    "auto_aceitar": CONFIG["auto_aceitar"], "convites": [],
+                    "resultado": (_cache.get("resultado") or {}).get("id")}
         return {"conectado": False, "auto_aceitar": CONFIG["auto_aceitar"]}
     conta = lcu.get("/lol-summoner/v1/current-summoner") or {}
     out = {
@@ -442,7 +506,11 @@ def estado():
             "estimado": busca.get("estimatedQueueTime", 0),
             "nome": nomes_filas().get((lobby.get("gameConfig") or {}).get("queueId"), ""),
             "membros": membros_sala(lobby, conta.get("summonerId")),
-            "max": (lobby.get("gameConfig") or {}).get("maxLobbySize", 5),
+            # personalizada: maxLobbySize conta também os 4 espectadores; a sala mostra as vagas dos times
+            "max": (((lobby.get("gameConfig") or {}).get("maxTeamSize") or 5)
+                    * ((lobby.get("gameConfig") or {}).get("numberOfTeamsInLobby") or 2)
+                    if (lobby.get("gameConfig") or {}).get("isCustom")
+                    else (lobby.get("gameConfig") or {}).get("maxLobbySize", 5)),
             "pode_convidar": bool(local.get("allowedInviteOthers", True)),
             "convidados": [{"nome": i.get("toSummonerName") or nome_jogador(summoner_id=i.get("toSummonerId")), "estado": i.get("state") or ""}
                            for i in lobby.get("invitations") or []
@@ -478,8 +546,8 @@ def jogo_em_andamento():
         with urllib.request.urlopen("https://127.0.0.1:2999/liveclientdata/gamestats", context=_ctx_jogo, timeout=1) as r:
             tempo = json.loads(r.read()).get("gameTime", 0)
     except (urllib.error.URLError, OSError, ValueError):
-        return {"comecou": False, "tempo": 0}
-    return {"comecou": any(e.get("EventName") == "GameStart" for e in eventos), "tempo": tempo}
+        return {"comecou": False, "tempo": 0, "rodando": False}
+    return {"comecou": any(e.get("EventName") == "GameStart" for e in eventos), "tempo": tempo, "rodando": True}
 
 
 def acao_selecao(campeao, confirmar):
@@ -667,9 +735,10 @@ class Handler(BaseHTTPRequestHandler):
         if not n:
             return {}
         try:
-            return json.loads(self.rfile.read(n))
+            dados = json.loads(self.rfile.read(n))
         except ValueError:
             return {}
+        return dados if isinstance(dados, dict) else {}
 
     def do_GET(self):
         url = urlparse(self.path)
@@ -691,6 +760,15 @@ class Handler(BaseHTTPRequestHandler):
             if ipaddress.ip_address(self.client_address[0]).is_loopback and ao_pedir_janela:
                 ao_pedir_janela()
             return self._json(200, {"ok": True})
+        if url.path == "/_local/sair":
+            # a desinstalação pede para esta cópia fechar. O cabeçalho próprio impede que uma página da
+            # internet aberta no PC feche o programa (o navegador não manda cabeçalho próprio sem permissão)
+            if (ipaddress.ip_address(self.client_address[0]).is_loopback and ao_pedir_saida
+                    and self.headers.get("X-OsTrolls") == "sair"):
+                self._json(200, {"ok": True})
+                ao_pedir_saida()
+                return
+            return self._json(404, {"erro": "não encontrado"})
         if url.path in ESTATICOS and self._rede_permitida():
             arquivo, tipo = ESTATICOS[url.path]
             with open(os.path.join(PASTA_WEB, arquivo), "rb") as f:
@@ -727,6 +805,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._autorizado():
             return self._json(403, {"erro": "sem acesso"})
+        validar_cache()
         if url.path == "/api/estado":
             return self._json(200, estado())
         if url.path == "/api/filas":
@@ -774,8 +853,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_response(404)
                     self.end_headers()
                     return
-                if len(_cache["assets"]) < 2000:
+                if _cache.get("bytes_assets", 0) + len(img) <= LIMITE_ASSETS:
                     _cache["assets"][caminho] = img
+                    _cache["bytes_assets"] = _cache.get("bytes_assets", 0) + len(img)
             final = caminho.lower().rsplit(".", 1)[-1]
             tipo = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "svg": "image/svg+xml",
                     "webp": "image/webp"}.get(final, "image/png")
@@ -809,6 +889,8 @@ class Handler(BaseHTTPRequestHandler):
                 "escolhiveis": escolhiveis,
                 "baniveis": baniveis,
                 "favoritos": favs,
+                "ultimos": CONFIG.get("ultimos") or {},
+                "favoritos_rota": favoritos_rota(),
             })
         if url.path.startswith("/img/campeao/"):
             try:
@@ -836,6 +918,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._autorizado():
             return self._json(403, {"erro": "sem acesso"})
         rota = urlparse(self.path).path
+        validar_cache()
         c = self._corpo()
 
         def repassa(metodo, caminho, corpo=None):

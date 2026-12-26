@@ -18,7 +18,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from .config import CONFIG, NOME, PASTA_DADOS
-from .lcu import abrir_lol, lcu
+from .lcu import abrir_lol, jogo_aberto, lcu
 from . import atualizacao, inicializacao, instalacao, servidor
 
 ERRO_JA_EXISTE = 183
@@ -138,7 +138,9 @@ def vigiar_lol(interface, fechar_com_lol):
             if lcu.aberto():
                 fechar_janela_riot()
         aberto_antes = aberto
-        if aberto:
+        if aberto or (visto and jogo_aberto()):
+            # partida rodando com o cliente fechado (opção do cliente "Fechar o cliente durante a partida"):
+            # ele volta no fim, então o programa espera
             visto, sem_cliente = True, 0
         elif visto and (fechar_com_lol or CONFIG.get("fechar_com_lol")):
             sem_cliente = 0 if riot_client_na_tela() else sem_cliente + 5
@@ -203,8 +205,10 @@ def main():
     threading.Thread(target=servidor.vigia_fim_de_partida, daemon=True).start()
 
     from .interface import Interface
-    interface = Interface(f"http://{ip_da_rede()}:{porta}", ao_sair=srv.shutdown, iniciar_oculto=args.oculto)
+    interface = Interface(f"http://{ip_da_rede()}:{porta}", ao_sair=srv.shutdown, iniciar_oculto=args.oculto,
+                          ip_atual=ip_da_rede)
     servidor.ao_pedir_janela = interface.mostrar
+    servidor.ao_pedir_saida = lambda: interface.na_janela(interface.sair)
     threading.Thread(target=vigiar_lol, args=(interface, args.fechar_com_lol), daemon=True).start()
     interface.rodar()
 

@@ -112,6 +112,7 @@ def desinstalar():
         None, f"Remover o {NOME} deste computador?", NOME, 0x4 | 0x20)  # Sim/Não + pergunta
     if resposta != 6:
         return
+    _fechar_copia_aberta()  # aberta, ela prende o .exe e grava o config de novo ao sair
     try:
         inicializacao.definir(False)
     except OSError:
@@ -126,7 +127,30 @@ def desinstalar():
     except OSError:
         pass
     shutil.rmtree(PASTA_DADOS, ignore_errors=True)
-    # o .exe em uso não pode apagar a si mesmo: um cmd espera ele fechar e apaga a pasta
-    subprocess.Popen(f'cmd /c ping 127.0.0.1 -n 3 >nul & rmdir /s /q "{PASTA_INSTALACAO}"',
-                     creationflags=SEM_JANELA, cwd=os.environ.get("TEMP", "C:\\"))
+    # o .exe em uso não apaga a si mesmo: depois do aviso, outro processo espera este fechar (e o processo
+    # pai do .exe empacotado, que também prende o arquivo) e apaga a pasta
     ctypes.windll.user32.MessageBoxW(None, f"{NOME} foi removido.", NOME, 0x40)
+    espera = ",".join(str(p) for p in {os.getpid(), os.getppid()})
+    script = (f"Wait-Process -Id {espera} -Timeout 30 -ErrorAction SilentlyContinue; Start-Sleep 1; "
+              "Remove-Item -LiteralPath $env:OT_PASTA -Recurse -Force -ErrorAction SilentlyContinue")
+    subprocess.Popen(["powershell", "-NoProfile", "-Command", script], env=dict(os.environ, OT_PASTA=PASTA_INSTALACAO),
+                     creationflags=SEM_JANELA, cwd=os.environ.get("TEMP", "C:\\"))
+
+
+def _fechar_copia_aberta():
+    """Pede para a cópia aberta do programa sair e espera ela fechar (até 15 s)."""
+    import urllib.request
+    try:
+        with open(os.path.join(PASTA_DADOS, "porta-em-uso"), encoding="utf-8") as f:
+            porta = int(f.read().strip())
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{porta}/_local/sair",
+                                                      headers={"X-OsTrolls": "sair"}), timeout=2)
+    except (OSError, ValueError):
+        return
+    k32 = ctypes.windll.kernel32
+    for _ in range(30):
+        h = k32.OpenMutexW(0x00100000, False, "OsTrolls-LoLRemoto")  # SYNCHRONIZE
+        if not h:
+            return  # o mutex sumiu: a outra cópia fechou
+        k32.CloseHandle(h)
+        time.sleep(0.5)
